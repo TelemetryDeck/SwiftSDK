@@ -19,20 +19,46 @@ jobs:
             - name: Lint
               run: make checklint
     test:
-        name: Test Xcode ${{ matrix.xcode }} - ${{ matrix.xcodebuildCommand }}
+        name: ${{ matrix.platform }} - ${{ matrix.xcodebuildCommand }}
         runs-on: "macos-26"
+        timeout-minutes: 30
         strategy:
-            fail-fast: true
+            fail-fast: false
             matrix:
-                xcodebuildCommand:
-                    - "-sdk iphonesimulator -destination 'generic/platform=iOS Simulator'"
-                    - "-sdk macosx -destination 'platform=macOS'"
-                    - "-sdk xrsimulator -destination 'generic/platform=visionOS Simulator'"
-                    - "-sdk appletvsimulator -destination 'generic/platform=tvOS Simulator'"
-                    - "-sdk watchsimulator -destination 'generic/platform=watchOS Simulator'"
-                    - "build -destination 'platform=macOS,variant=Mac Catalyst'"
+                include:
+                    - platform: iOS
+                      simulatorRuntime: iOS
+                      sdk: iphonesimulator
+                      xcodebuildCommand: "test -sdk iphonesimulator -parallel-testing-enabled NO"
+                    - platform: macOS
+                      xcodebuildCommand: "test -sdk macosx -destination 'platform=macOS' -parallel-testing-enabled NO"
+                    - platform: visionOS
+                      simulatorRuntime: xrOS
+                      sdk: xrsimulator
+                      xcodebuildCommand: "test -sdk xrsimulator -parallel-testing-enabled NO"
+                    - platform: tvOS
+                      simulatorRuntime: tvOS
+                      sdk: appletvsimulator
+                      xcodebuildCommand: "test -sdk appletvsimulator -parallel-testing-enabled NO"
+                    - platform: watchOS
+                      simulatorRuntime: watchOS
+                      sdk: watchsimulator
+                      xcodebuildCommand: "test -sdk watchsimulator -parallel-testing-enabled NO"
+                    - platform: Mac Catalyst
+                      xcodebuildCommand: "build -destination 'platform=macOS,variant=Mac Catalyst'"
         steps:
             - name: Repository checkout
               uses: actions/checkout@v6
-            - name: Build and Test
-              run: xcodebuild -scheme TelemetryDeck ${{ matrix.xcodebuildCommand }}
+            - name: Run xcodebuild
+              run: |
+                  if [ -n "${{ matrix.simulatorRuntime }}" ]; then
+                      ver=$(xcrun --sdk "${{ matrix.sdk }}" --show-sdk-version)
+                      runtime="com.apple.CoreSimulator.SimRuntime.${{ matrix.simulatorRuntime }}-${ver//./-}"
+                      udid=$(xcrun simctl list devices available -j | jq -r --arg runtime "$runtime" 'first(.devices[$runtime][]?) | .udid')
+                      if [ -z "$udid" ]; then
+                          echo "::error::No available ${{ matrix.platform }} $ver simulator"
+                          exit 1
+                      fi
+                      set -- -destination "id=$udid"
+                  fi
+                  xcodebuild -scheme TelemetryDeck ${{ matrix.xcodebuildCommand }} "$@"
