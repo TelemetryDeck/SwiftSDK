@@ -11,7 +11,7 @@
 enum LifecycleEvent: Sendable {
     case background
     case foreground
-    case termination
+    case termination(TerminationAcknowledgement)
 }
 
 struct LifecycleNotifier: Sendable {
@@ -76,7 +76,7 @@ struct LifecycleNotifier: Sendable {
                         forName: NSApplication.willTerminateNotification,
                         object: nil,
                         queue: nil
-                    ) { _ in continuation.yield(.termination) }
+                    ) { _ in continuation.yieldTermination() }
                 )
             #endif
 

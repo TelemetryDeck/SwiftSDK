@@ -132,3 +132,82 @@ final class ScriptedHTTPClient: HTTPDataLoader, @unchecked Sendable {
         }
     }
 }
+
+final class Checkpoint: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var hasArrival = false
+    private var passers: [CheckedContinuation<Void, Never>] = []
+    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let (passesNow, waiters) = lock.withLock { () -> (Bool, [CheckedContinuation<Void, Never>]) in
+                hasArrival = true
+                defer { arrivalWaiters = [] }
+                if !isOpen {
+                    passers.append(continuation)
+                }
+                return (isOpen, arrivalWaiters)
+            }
+            for waiter in waiters {
+                waiter.resume()
+            }
+            if passesNow {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitForArrival() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let arrived = lock.withLock {
+                if !hasArrival {
+                    arrivalWaiters.append(waiter)
+                }
+                return hasArrival
+            }
+            if arrived {
+                waiter.resume()
+            }
+        }
+    }
+
+    func open() {
+        let continuations = lock.withLock {
+            isOpen = true
+            defer { passers = [] }
+            return passers
+        }
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+}
+
+final class LifecycleFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: AsyncStream<LifecycleEvent>.Continuation?
+
+    func events() -> AsyncStream<LifecycleEvent> {
+        let (stream, continuation) = AsyncStream<LifecycleEvent>.makeStream()
+        lock.withLock { self.continuation = continuation }
+        return stream
+    }
+
+    func post(_ event: LifecycleEvent) {
+        let continuation = lock.withLock { self.continuation }
+        continuation?.yield(event)
+    }
+
+    /// Posts a termination event from a thread outside the cooperative pool, because posting blocks until the event is handled
+    /// or `timeout` passes; returns whether it was handled in time.
+    func postTermination(timeout: TimeInterval) async -> Bool {
+        let continuation = lock.withLock { self.continuation }
+        return await withCheckedContinuation { (result: CheckedContinuation<Bool, Never>) in
+            Thread {
+                result.resume(returning: continuation?.yieldTermination(timeout: timeout) ?? false)
+            }.start()
+        }
+    }
+}

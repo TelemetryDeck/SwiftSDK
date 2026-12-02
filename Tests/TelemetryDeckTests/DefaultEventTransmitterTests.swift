@@ -594,6 +594,37 @@ struct DefaultEventTransmitterTests {
     }
 
     @Test
+    func flushStartsNoFurtherBatchOnceStopped() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-flush-stopped-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let cache = DefaultEventCache(fileURL: fileURL)
+        let client = ScriptedHTTPClient()
+        let transmitter = makeTransmitter(cache: cache, client: client)
+        for _ in 0..<250 {
+            await cache.add(createTestEvent())
+        }
+
+        let flush = Task { await transmitter.flush() }
+        await client.waitForRequests(1)
+        await respondThenStop(transmitter, client: client)
+        await flush.value
+        await cache.persist()
+
+        #expect(try client.sentEventTypes().map(\.count) == [100])
+        #expect(await cache.count() == 150)
+        let snapshot = try JSONDecoder.telemetryDecoder.decode([Event].self, from: Data(contentsOf: fileURL))
+        #expect(snapshot.count == 150)
+    }
+
+    /// Releases every request on the transmitter's actor and stops it before the batch in flight can resume.
+    private func respondThenStop(_ transmitter: isolated DefaultEventTransmitter, client: ScriptedHTTPClient) async {
+        for _ in 0..<3 {
+            client.respond(statusCode: 200)
+        }
+        await transmitter.stop()
+    }
+
+    @Test
     func transmitFromCancelledTaskDoesNotCancelTheRequest() async {
         let client = ScriptedHTTPClient()
         let transmitter = makeTransmitter(cache: InMemoryEventCache(), client: client)

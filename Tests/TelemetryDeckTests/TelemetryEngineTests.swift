@@ -24,8 +24,117 @@ private actor NoOpEventTransmitter: EventTransmitting {
     func stop() async {}
 }
 
+private enum TransmitterCall: Equatable {
+    case start
+    case stop
+}
+
+private actor CallRecordingTransmitter: EventTransmitting {
+    private(set) var calls: [TransmitterCall] = []
+    private var stopGate: Checkpoint?
+
+    func gateStops(with gate: Checkpoint) {
+        stopGate = gate
+    }
+
+    func transmit(_ events: [Event]) async -> [Event] {
+        []
+    }
+
+    func flush() async {}
+
+    func start() async {
+        calls.append(.start)
+    }
+
+    func stop() async {
+        calls.append(.stop)
+        await stopGate?.pass()
+    }
+}
+
+/// Forwards to a `DefaultEventCache`, holding the next `count()` until its task is cancelled once a gate is set.
+private actor CountGatedEventCache: EventCaching {
+    private let base: DefaultEventCache
+    private var countGate: Checkpoint?
+    private var counted: Checkpoint?
+
+    init(base: DefaultEventCache) {
+        self.base = base
+    }
+
+    func gateNextCount(with gate: Checkpoint, thenOpen counted: Checkpoint) {
+        countGate = gate
+        self.counted = counted
+    }
+
+    func add(_ event: Event) async {
+        await base.add(event)
+    }
+
+    func pop() async -> [Event] {
+        await base.pop()
+    }
+
+    func count() async -> Int {
+        let gate = countGate
+        let counted = counted
+        countGate = nil
+        self.counted = nil
+        if let gate {
+            await withTaskCancellationHandler {
+                await gate.pass()
+            } onCancel: {
+                gate.open()
+            }
+        }
+        let count = await base.count()
+        counted?.open()
+        return count
+    }
+
+    func persist() async {
+        await base.persist()
+    }
+
+    func restore() async {
+        await base.restore()
+    }
+}
+
 @Suite
 struct TelemetryEngineTests {
+    @Test
+    func shutdownWaitsForForegroundInProgressAndLeavesTransmitterStopped() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-shutdown-foreground-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let cache = CountGatedEventCache(base: DefaultEventCache(fileURL: fileURL))
+        let transmitter = CallRecordingTransmitter()
+        let lifecycle = LifecycleFeed()
+        let engine = await TelemetryEngine.create(
+            configuration: TelemetryDeck.Config(appID: "test-app", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: transmitter,
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: { lifecycle.events() }
+        )
+        await cache.add(makeEvent(type: "Queued"))
+        await engine.handleBackground()
+
+        let countGate = Checkpoint()
+        let counted = Checkpoint()
+        await cache.gateNextCount(with: countGate, thenOpen: counted)
+        await transmitter.gateStops(with: counted)
+        lifecycle.post(.foreground)
+        await countGate.waitForArrival()
+        await engine.shutdown()
+
+        #expect(await transmitter.calls == [.start, .stop, .stop])
+        #expect(try snapshotEventTypes(at: fileURL) == ["Queued"])
+    }
+
     @Test
     func flushInBackgroundRefreshesSnapshotSoSentEventsAreNotResent() async throws {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-background-flush-\(UUID().uuidString).json")
@@ -74,6 +183,47 @@ struct TelemetryEngineTests {
         await client.shutdown()
     }
 
+    @Test(.enabled(if: TelemetryEngine.persistsEachBackgroundEvent))
+    func eventSentAfterEnteringBackgroundIsInSnapshot() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-send-after-background-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let engine = await TelemetryEngine.create(
+            configuration: TelemetryDeck.Config(appID: "test-app", namespace: "test"),
+            processors: [],
+            cache: DefaultEventCache(fileURL: fileURL),
+            transmitter: NoOpEventTransmitter(),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: { LifecycleFeed().events() }
+        )
+
+        await engine.handleBackground()
+        await engine.send(EventInput("After.background"))
+
+        #expect(try snapshotEventTypes(at: fileURL) == ["After.background"])
+
+        await engine.shutdown()
+    }
+
+    @Test
+    func eventSentAfterShutdownIsInSnapshot() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-send-after-shutdown-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let engine = await TelemetryEngine.create(
+            configuration: TelemetryDeck.Config(appID: "test-app", namespace: "test"),
+            processors: [],
+            cache: DefaultEventCache(fileURL: fileURL),
+            transmitter: NoOpEventTransmitter(),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+
+        await engine.shutdown()
+        await engine.send(EventInput("After.shutdown"))
+
+        #expect(try snapshotEventTypes(at: fileURL) == ["After.shutdown"])
+    }
+
     @Test(arguments: [(200, ["Queued"]), (503, ["In.flight", "Queued"])])
     func backgroundSnapshotKeepsTheBatchInFlightOnlyIfItFails(statusCode: Int, snapshot: [String]) async throws {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-background-in-flight-\(UUID().uuidString).json")
@@ -109,7 +259,54 @@ struct TelemetryEngineTests {
         #expect(await cache.count() == 1)
     }
 
-    private func makeEngineWithRequestInFlight(fileURL: URL) async -> (DefaultEventCache, ScriptedHTTPClient, TelemetryEngine) {
+    @Test
+    func terminationReturnsAfterItsTimeoutWhileTheTransmitterDoesNotStop() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-termination-timeout-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let transmitter = CallRecordingTransmitter()
+        let stopGate = Checkpoint()
+        await transmitter.gateStops(with: stopGate)
+        let lifecycle = LifecycleFeed()
+        let engine = await TelemetryEngine.create(
+            configuration: TelemetryDeck.Config(appID: "test-app", namespace: "test"),
+            processors: [],
+            cache: DefaultEventCache(fileURL: fileURL),
+            transmitter: transmitter,
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: { lifecycle.events() }
+        )
+        await engine.send(EventInput("Before.termination"))
+
+        #expect(await lifecycle.postTermination(timeout: 0.2) == false)
+        await stopGate.waitForArrival()
+
+        #expect(try snapshotEventTypes(at: fileURL) == ["Before.termination"])
+        stopGate.open()
+        await engine.shutdown()
+    }
+
+    @Test
+    func terminationReturnsOnlyAfterTheBatchInFlightIsInSnapshot() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-termination-in-flight-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let lifecycle = LifecycleFeed()
+        let (cache, client, engine) = await makeEngineWithRequestInFlight(fileURL: fileURL, lifecycleEvents: { lifecycle.events() })
+        await cache.add(makeEvent(type: "Queued"))
+
+        let termination = Task { await lifecycle.postTermination(timeout: 60) }
+        #expect(await eventually { (try? snapshotEventTypes(at: fileURL)) == ["Queued"] })
+        client.respond(statusCode: 503)
+
+        #expect(await termination.value)
+        #expect(try snapshotEventTypes(at: fileURL).sorted() == ["In.flight", "Queued"])
+        await engine.shutdown()
+    }
+
+    private func makeEngineWithRequestInFlight(
+        fileURL: URL,
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = LifecycleNotifier.events
+    ) async -> (DefaultEventCache, ScriptedHTTPClient, TelemetryEngine) {
         let configuration = TelemetryDeck.Config(appID: "test-app", namespace: "test")
         let cache = DefaultEventCache(fileURL: fileURL)
         let client = ScriptedHTTPClient()
@@ -126,7 +323,8 @@ struct TelemetryEngineTests {
             cache: cache,
             transmitter: transmitter,
             logger: NoOpLogger(),
-            storage: InMemoryProcessorStorage()
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: lifecycleEvents
         )
         await client.waitForRequests(1)
         return (cache, client, engine)

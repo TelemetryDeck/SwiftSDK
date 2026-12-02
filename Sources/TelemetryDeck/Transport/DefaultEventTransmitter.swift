@@ -13,6 +13,7 @@ public actor DefaultEventTransmitter: EventTransmitting {
     private let dateProvider: DateProvider
     private var consecutiveFailures: Int = 0
     private var pausedUntil: Date?
+    private var stopCount = 0
 
     /// Creates a transmitter with the given configuration, cache, logger, and URL session.
     public init(
@@ -65,6 +66,7 @@ public actor DefaultEventTransmitter: EventTransmitting {
 
     /// Cancels the repeating transmission timer.
     public func stop() async {
+        stopCount += 1
         transmitTask?.cancel()
         transmitTask = nil
         _ = await batchInFlight?.value
@@ -124,11 +126,11 @@ public actor DefaultEventTransmitter: EventTransmitting {
 
     /// Immediately transmits all cached events without waiting for the next timer tick, resets the backoff counter to 0 before transmitting.
     ///
-    /// Stops at the first batch that fails. Its events go back into the cache, so continuing would only retry them while offline.
-    /// Respects `Retry-After` server header.
+    /// Note: Respects `Retry-After` server header.
     public func flush() async {
         consecutiveFailures = 0
-        while !Task.isCancelled, await transmitBatch() {}
+        let stopCountAtStart = stopCount
+        while !Task.isCancelled, stopCount == stopCountAtStart, await transmitBatch() {}
     }
 
     /// Transmits one batch from the cache, returning `false` if the cache was empty or the batch failed.

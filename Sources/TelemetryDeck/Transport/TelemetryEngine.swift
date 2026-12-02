@@ -13,12 +13,20 @@ actor TelemetryEngine: EventSending {
     private let transmitter: any EventTransmitting
     private let logger: any Logging
     private let storage: any ProcessorStorage
+    private let lifecycleEvents: @Sendable () -> AsyncStream<LifecycleEvent>
     let durationTracker: DurationTracker
     let heartbeatTracker: HeartbeatTracker
     private var analyticsDisabled = false
     private var started = false
     private var isInBackground = false
     private var lifecycleTask: Task<Void, Never>?
+
+    /// On macOS, "background" means the app is not active, and the process keeps running until it terminates.
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+        static let persistsEachBackgroundEvent = false
+    #else
+        static let persistsEachBackgroundEvent = true
+    #endif
 
     #if canImport(UIKit) && !os(watchOS)
         private final class BackgroundTaskHolder: @unchecked Sendable {
@@ -32,7 +40,8 @@ actor TelemetryEngine: EventSending {
         cache: any EventCaching,
         transmitter: any EventTransmitting,
         logger: any Logging,
-        storage: any ProcessorStorage
+        storage: any ProcessorStorage,
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent>
     ) {
         self.configuration = configuration
         self.processors = processors
@@ -40,6 +49,7 @@ actor TelemetryEngine: EventSending {
         self.transmitter = transmitter
         self.logger = logger
         self.storage = storage
+        self.lifecycleEvents = lifecycleEvents
         self.durationTracker = DurationTracker()
         self.heartbeatTracker = HeartbeatTracker()
         self.pipeline = ProcessorPipeline(
@@ -56,7 +66,8 @@ actor TelemetryEngine: EventSending {
         cache: (any EventCaching)? = nil,
         transmitter: (any EventTransmitting)? = nil,
         logger: (any Logging)? = nil,
-        storage: (any ProcessorStorage)? = nil
+        storage: (any ProcessorStorage)? = nil,
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = LifecycleNotifier.events
     ) async -> TelemetryEngine {
         let resolvedLogger = logger ?? DefaultLogger()
         let resolvedCache = cache ?? DefaultEventCache()
@@ -80,7 +91,8 @@ actor TelemetryEngine: EventSending {
             cache: resolvedCache,
             transmitter: resolvedTransmitter,
             logger: resolvedLogger,
-            storage: resolvedStorage
+            storage: resolvedStorage,
+            lifecycleEvents: lifecycleEvents
         )
         await client.start()
         return client
@@ -99,11 +111,13 @@ actor TelemetryEngine: EventSending {
         setupLifecycleObservers()
     }
 
-    /// Stops all processors, heartbeats, and the transmitter, persists the cache, and cancels lifecycle observers.
     func shutdown() async {
         logger.log(.debug, "TelemetryEngine client is shutting down")
-        lifecycleTask?.cancel()
+        started = false
+        let lifecycle = lifecycleTask
         lifecycleTask = nil
+        lifecycle?.cancel()
+        await lifecycle?.value
         for processor in processors {
             await processor.stop()
         }
@@ -111,7 +125,6 @@ actor TelemetryEngine: EventSending {
         await heartbeatTracker.stop()
         await transmitter.stop()
         await cache.persist()
-        started = false
     }
 
     /// Processes the input through the pipeline and adds the resulting event to the cache.
@@ -121,6 +134,9 @@ actor TelemetryEngine: EventSending {
         do {
             let event = try await pipeline.process(input, context: context)
             await cache.add(event)
+            if !started || Self.persistsEachBackgroundEvent && isInBackground {
+                await cache.persist()
+            }
             logger.log(.debug, "Accepted event '\(input.name)'")
         } catch let error as ProcessorError {
             switch error {
@@ -166,6 +182,7 @@ actor TelemetryEngine: EventSending {
     }
 
     func handleBackground() async {
+        guard started else { return }
         isInBackground = true
         logger.log(.debug, "App entering background, persisting cache")
         let cachedCount = await cache.count()
@@ -192,15 +209,18 @@ actor TelemetryEngine: EventSending {
     }
 
     private func handleForeground() async {
+        guard started else { return }
         isInBackground = false
         logger.log(.debug, "App entering foreground")
         await cache.restore()
         let restoredCount = await cache.count()
         logger.log(.info, "Restored cache: \(restoredCount) events")
+        guard started else { return }
         await transmitter.start()
     }
 
     private func handleTermination() async {
+        guard started else { return }
         logger.log(.debug, "App terminating, persisting cache")
         await stopTransmittingAndPersist()
     }
@@ -213,6 +233,7 @@ actor TelemetryEngine: EventSending {
 
     private func setupLifecycleObservers() {
         lifecycleTask = LifecycleSubscription.start(
+            events: lifecycleEvents(),
             onBackground: { await self.handleBackground() },
             onForeground: { await self.handleForeground() },
             onTermination: { await self.handleTermination() }
