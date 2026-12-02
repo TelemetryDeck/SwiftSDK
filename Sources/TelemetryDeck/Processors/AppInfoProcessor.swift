@@ -20,6 +20,10 @@ public struct AppInfoProcessor: EventProcessor {
             DefaultParams.SDK.nameAndVersion.rawValue: "SwiftSDK \(sdkVersion)",
         ]
 
+        if let bundleIdentifier = Bundle.main.bundleIdentifier {
+            params[DefaultParams.AppInfo.bundleIdentifier] = bundleIdentifier
+        }
+
         if let container = Bundle.main.infoDictionary?["NSExtension"] as? [String: Any],
             let extensionID = container["NSExtensionPointIdentifier"] as? String
         {

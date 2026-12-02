@@ -157,6 +157,7 @@ TelemetryDeck.event("Upload.completed", floatValue: fileSize)
 - TelemetryDeck.Accessibility.isBoldTextEnabled
 - TelemetryDeck.Accessibility.preferredContentSizeCategory
 - TelemetryDeck.AppInfo.buildNumber
+- TelemetryDeck.AppInfo.bundleIdentifier
 - TelemetryDeck.AppInfo.version
 - TelemetryDeck.Device.architecture
 - TelemetryDeck.Device.modelName
@@ -413,7 +414,7 @@ Events pass through a pipeline of `EventProcessor` middleware before transmissio
 | 6 | `UserIdentifierProcessor` | Resolves and attaches the hashed user identifier |
 | 7 | `SessionTrackingProcessor` | Manages session IDs, retention metrics, and new-install detection |
 | 8 | `DeviceProcessor` | Adds device model, OS version, platform, timezone, simulator/TestFlight/App Store flags |
-| 9 | `AppInfoProcessor` | Adds app version, build number, and SDK version |
+| 9 | `AppInfoProcessor` | Adds app version, build number, bundle identifier, and SDK version |
 | 10 | `LocaleProcessor` | Adds locale, language, and region |
 | 11 | `CalendarProcessor` | Adds calendar context (day of week, hour, month, quarter, etc.) |
 | 12 | `AccessibilityProcessor` | Adds accessibility settings (bold text, reduce motion, etc.) |

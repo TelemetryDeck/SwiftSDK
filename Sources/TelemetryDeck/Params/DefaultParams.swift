@@ -35,6 +35,7 @@ public enum DefaultParams {
         case version = "TelemetryDeck.AppInfo.version"
         case buildNumber = "TelemetryDeck.AppInfo.buildNumber"
         case versionAndBuildNumber = "TelemetryDeck.AppInfo.versionAndBuildNumber"
+        case bundleIdentifier = "TelemetryDeck.AppInfo.bundleIdentifier"
     }
 
     /// SDK name and version parameters.
