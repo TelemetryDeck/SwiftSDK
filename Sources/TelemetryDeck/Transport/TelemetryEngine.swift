@@ -16,8 +16,14 @@ actor TelemetryEngine: EventSending {
     private let lifecycleEvents: @Sendable () -> AsyncStream<LifecycleEvent>
     let durationTracker: DurationTracker
     let heartbeatTracker: HeartbeatTracker
-    private var analyticsDisabled = false
+    private var analyticsDisabled: Bool
+    private var analyticsDisabledCount = 0
+    private var cacheWorkInProgress = 0
+    private var cacheWorkFinishedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isChangingState = false
+    private var stateChangeWaiters: [CheckedContinuation<Void, Never>] = []
     private var started = false
+    private var isStarting = false
     private var isInBackground = false
     private var lifecycleTask: Task<Void, Never>?
 
@@ -34,32 +40,49 @@ actor TelemetryEngine: EventSending {
         }
     #endif
 
-    private init(
+    init(
         configuration: TelemetryDeck.Config,
         processors: [any EventProcessor],
-        cache: any EventCaching,
-        transmitter: any EventTransmitting,
-        logger: any Logging,
-        storage: any ProcessorStorage,
-        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent>
+        cache: (any EventCaching)? = nil,
+        transmitter: (any EventTransmitting)? = nil,
+        logger: (any Logging)? = nil,
+        storage: (any ProcessorStorage)? = nil,
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = LifecycleNotifier.events,
+        analyticsDisabled: Bool = false,
+        discardsRestoredEvents: Bool = false
     ) {
+        let resolvedLogger = logger ?? DefaultLogger()
+        let resolvedCache = cache ?? DefaultEventCache()
+        let appIdHash = CryptoHashing.sha256(string: configuration.appID, salt: "")
         self.configuration = configuration
         self.processors = processors
-        self.cache = cache
-        self.transmitter = transmitter
-        self.logger = logger
-        self.storage = storage
+        self.cache = resolvedCache
+        self.transmitter =
+            transmitter
+            ?? DefaultEventTransmitter(
+                configuration: configuration,
+                cache: resolvedCache,
+                logger: resolvedLogger
+            )
+        self.logger = resolvedLogger
+        self.storage =
+            storage
+            ?? UserDefaultsProcessorStorage(
+                suiteName: "com.telemetrydeck.\(appIdHash.suffix(12))"
+            )
         self.lifecycleEvents = lifecycleEvents
+        self.analyticsDisabled = analyticsDisabled
+        self.analyticsDisabledCount = analyticsDisabled || discardsRestoredEvents ? 1 : 0
         self.durationTracker = DurationTracker()
         self.heartbeatTracker = HeartbeatTracker()
         self.pipeline = ProcessorPipeline(
             processors: processors,
             finalizer: EventFinalizer(configuration: configuration),
-            logger: logger
+            logger: resolvedLogger
         )
     }
 
-    /// Creates, configures, and starts a `TelemetryEngine` with the provided or default dependencies.
+    /// Creates and starts a `TelemetryEngine` with the provided or default dependencies.
     static func create(
         configuration: TelemetryDeck.Config,
         processors: [any EventProcessor],
@@ -67,47 +90,41 @@ actor TelemetryEngine: EventSending {
         transmitter: (any EventTransmitting)? = nil,
         logger: (any Logging)? = nil,
         storage: (any ProcessorStorage)? = nil,
-        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = LifecycleNotifier.events
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = LifecycleNotifier.events,
+        analyticsDisabled: Bool = false
     ) async -> TelemetryEngine {
-        let resolvedLogger = logger ?? DefaultLogger()
-        let resolvedCache = cache ?? DefaultEventCache()
-        let appIdHash = CryptoHashing.sha256(string: configuration.appID, salt: "")
-        let resolvedStorage =
-            storage
-            ?? UserDefaultsProcessorStorage(
-                suiteName: "com.telemetrydeck.\(appIdHash.suffix(12))"
-            )
-        let resolvedTransmitter =
-            transmitter
-            ?? DefaultEventTransmitter(
-                configuration: configuration,
-                cache: resolvedCache,
-                logger: resolvedLogger
-            )
-
         let client = TelemetryEngine(
             configuration: configuration,
             processors: processors,
-            cache: resolvedCache,
-            transmitter: resolvedTransmitter,
-            logger: resolvedLogger,
-            storage: resolvedStorage,
-            lifecycleEvents: lifecycleEvents
+            cache: cache,
+            transmitter: transmitter,
+            logger: logger,
+            storage: storage,
+            lifecycleEvents: lifecycleEvents,
+            analyticsDisabled: analyticsDisabled
         )
         await client.start()
         return client
     }
 
-    private func start() async {
+    /// Starts the TelemetryDeck engine.
+    func start() async {
         guard !started else { return }
         started = true
+        isStarting = true
         await cache.restore()
+        if analyticsDisabledCount > 0 {
+            await discardQueuedEvents()
+        }
         for processor in processors {
             await processor.start(storage: storage, logger: logger, emitter: self)
         }
         await durationTracker.start(storage: storage)
         await heartbeatTracker.start(emitter: self)
-        await transmitter.start()
+        isStarting = false
+        await beginStateChange()
+        await startTransmitting()
+        endStateChange()
         setupLifecycleObservers()
     }
 
@@ -130,10 +147,14 @@ actor TelemetryEngine: EventSending {
     /// Processes the input through the pipeline and adds the resulting event to the cache.
     func send(_ input: EventInput) async {
         guard !analyticsDisabled else { return }
+        let disabledCountAtStart = analyticsDisabledCount
         let context = EventContext()
         do {
             let event = try await pipeline.process(input, context: context)
+            guard analyticsDisabledCount == disabledCountAtStart else { return }
+            cacheWorkInProgress += 1
             await cache.add(event)
+            finishCacheWork()
             if !started || Self.persistsEachBackgroundEvent && isInBackground {
                 await cache.persist()
             }
@@ -151,8 +172,27 @@ actor TelemetryEngine: EventSending {
     }
 
     /// Enables or disables analytics; while disabled, events are silently dropped.
-    func setAnalyticsDisabled(_ disabled: Bool) {
-        analyticsDisabled = disabled
+    ///
+    /// Disabling stops the transmitter and drops every event queued before it, including events still being processed and
+    /// the snapshot on disk.
+    func setAnalyticsDisabled(_ disabled: Bool) async {
+        if disabled {
+            analyticsDisabled = true
+            analyticsDisabledCount += 1
+        }
+        let disabledCountAtStart = analyticsDisabledCount
+        await beginStateChange()
+        defer { endStateChange() }
+        guard disabled else {
+            guard analyticsDisabledCount == disabledCountAtStart else { return }
+            analyticsDisabled = false
+            await startTransmitting()
+            return
+        }
+        await discardQueuedEvents()
+        await transmitter.stop()
+        await waitForCacheWork()
+        await discardQueuedEvents()
     }
 
     /// Indicates whether analytics is currently disabled.
@@ -160,8 +200,15 @@ actor TelemetryEngine: EventSending {
         analyticsDisabled
     }
 
+    var stateChangeWaiterCount: Int {
+        stateChangeWaiters.count
+    }
+
     /// Immediately transmits all cached events.
     func flush() async {
+        guard !analyticsDisabled else { return }
+        cacheWorkInProgress += 1
+        defer { finishCacheWork() }
         logger.log(.debug, "TelemetryEngine client flush")
         await transmitter.flush()
         // The snapshot taken on entering the background still holds the events just sent.
@@ -210,13 +257,14 @@ actor TelemetryEngine: EventSending {
 
     private func handleForeground() async {
         guard started else { return }
+        await beginStateChange()
+        defer { endStateChange() }
         isInBackground = false
         logger.log(.debug, "App entering foreground")
         await cache.restore()
         let restoredCount = await cache.count()
         logger.log(.info, "Restored cache: \(restoredCount) events")
-        guard started else { return }
-        await transmitter.start()
+        await startTransmitting()
     }
 
     private func handleTermination() async {
@@ -225,9 +273,61 @@ actor TelemetryEngine: EventSending {
         await stopTransmittingAndPersist()
     }
 
+    private var shouldTransmit: Bool {
+        started && !isStarting && !isInBackground && !analyticsDisabled
+    }
+
+    /// Starts the transmitter if it should be running, and stops it again if that changed while it was starting.
+    private func startTransmitting() async {
+        while shouldTransmit {
+            await transmitter.start()
+            guard !shouldTransmit else { return }
+            await transmitter.stop()
+        }
+    }
+
     private func stopTransmittingAndPersist() async {
         await cache.persist()
         await transmitter.stop()
+        await cache.persist()
+    }
+
+    private func finishCacheWork() {
+        cacheWorkInProgress -= 1
+        assert(cacheWorkInProgress >= 0)
+        guard cacheWorkInProgress == 0 else { return }
+        let waiters = cacheWorkFinishedWaiters
+        cacheWorkFinishedWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func waitForCacheWork() async {
+        guard cacheWorkInProgress > 0 else { return }
+        await withCheckedContinuation { cacheWorkFinishedWaiters.append($0) }
+    }
+
+    private func beginStateChange() async {
+        guard isChangingState else {
+            isChangingState = true
+            return
+        }
+        await withCheckedContinuation { stateChangeWaiters.append($0) }
+        assert(isChangingState)
+    }
+
+    private func endStateChange() {
+        assert(isChangingState)
+        guard !stateChangeWaiters.isEmpty else {
+            isChangingState = false
+            return
+        }
+        stateChangeWaiters.removeFirst().resume()
+    }
+
+    private func discardQueuedEvents() async {
+        while !(await cache.pop()).isEmpty {}
         await cache.persist()
     }
 

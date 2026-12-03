@@ -17,6 +17,19 @@ actor CapturingEventSender: EventSending {
     }
 }
 
+final class Locked<T>: @unchecked Sendable {
+    private var value: T
+    private let lock = NSLock()
+
+    init(_ value: T) {
+        self.value = value
+    }
+
+    func withLock<R>(_ body: (inout T) -> R) -> R {
+        lock.withLock { body(&value) }
+    }
+}
+
 final class MutableClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current: Date
@@ -64,8 +77,8 @@ func makeEvent(type: String = "Test.signal") -> Event {
 final class ScriptedHTTPClient: HTTPDataLoader, @unchecked Sendable {
     private let lock = NSLock()
     private var bodies: [Data] = []
-    private var statusCodes: [Int] = []
-    private var waiting: [CheckedContinuation<Int, Never>] = []
+    private var statusCodes: [Int?] = []
+    private var waiting: [CheckedContinuation<Int?, Never>] = []
     private var arrivalWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
     private var cancellations = 0
 
@@ -74,8 +87,8 @@ final class ScriptedHTTPClient: HTTPDataLoader, @unchecked Sendable {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let statusCode = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
-            let (immediate, arrived) = lock.withLock { () -> (Int?, [CheckedContinuation<Void, Never>]) in
+        let statusCode = await withCheckedContinuation { (continuation: CheckedContinuation<Int?, Never>) in
+            let (immediate, arrived) = lock.withLock { () -> (Int??, [CheckedContinuation<Void, Never>]) in
                 bodies.append(request.httpBody ?? Data())
                 let arrived = arrivalWaiters.filter { $0.count <= bodies.count }.map(\.continuation)
                 arrivalWaiters.removeAll { $0.count <= bodies.count }
@@ -95,12 +108,23 @@ final class ScriptedHTTPClient: HTTPDataLoader, @unchecked Sendable {
         if Task.isCancelled {
             lock.withLock { cancellations += 1 }
         }
+        guard let statusCode else {
+            throw URLError(.networkConnectionLost)
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
         return (Data(), response)
     }
 
     func respond(statusCode: Int) {
-        let continuation = lock.withLock { () -> CheckedContinuation<Int, Never>? in
+        answer(with: statusCode)
+    }
+
+    func failWithTransportError() {
+        answer(with: nil)
+    }
+
+    private func answer(with statusCode: Int?) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Int?, Never>? in
             guard !waiting.isEmpty else {
                 statusCodes.append(statusCode)
                 return nil
@@ -129,6 +153,62 @@ final class ScriptedHTTPClient: HTTPDataLoader, @unchecked Sendable {
         try lock.withLock { bodies }.map { body in
             let events = try JSONSerialization.jsonObject(with: body) as? [[String: Any]] ?? []
             return events.compactMap { $0["type"] as? String }
+        }
+    }
+}
+
+enum TransmitterCall: Equatable {
+    case start
+    case stop
+    case flush
+}
+
+actor CallRecordingTransmitter: EventTransmitting {
+    private(set) var calls: [TransmitterCall] = []
+    private var stopGate: Checkpoint?
+    private var startGate: Checkpoint?
+
+    var isRunning: Bool {
+        calls.last { $0 != .flush } == .start
+    }
+
+    func gateStops(with gate: Checkpoint) {
+        stopGate = gate
+    }
+
+    func gateStarts(with gate: Checkpoint) {
+        startGate = gate
+    }
+
+    func transmit(_ events: [Event]) async -> [Event] {
+        []
+    }
+
+    func flush() async {
+        calls.append(.flush)
+    }
+
+    func start() async {
+        await startGate?.pass()
+        calls.append(.start)
+    }
+
+    func stop() async {
+        calls.append(.stop)
+        await stopGate?.pass()
+    }
+}
+
+enum InFlightResponse: Sendable {
+    case status(Int)
+    case transportError
+
+    func answer(_ client: ScriptedHTTPClient) {
+        switch self {
+        case .status(let statusCode):
+            client.respond(statusCode: statusCode)
+        case .transportError:
+            client.failWithTransportError()
         }
     }
 }
@@ -210,4 +290,98 @@ final class LifecycleFeed: @unchecked Sendable {
             }.start()
         }
     }
+}
+
+actor AddGatedEventCache: EventCaching {
+    private var events: [Event] = []
+    private var addGate: (addsToLetThrough: Int, gate: Checkpoint)?
+
+    func gateAdd(after addsToLetThrough: Int, with gate: Checkpoint) {
+        addGate = (addsToLetThrough, gate)
+    }
+
+    func add(_ event: Event) async {
+        if let pending = addGate {
+            if pending.addsToLetThrough == 0 {
+                addGate = nil
+                await pending.gate.pass()
+            } else {
+                addGate = (pending.addsToLetThrough - 1, pending.gate)
+            }
+        }
+        events.append(event)
+    }
+
+    func pop() -> [Event] {
+        defer { events = [] }
+        return events
+    }
+
+    func count() -> Int {
+        events.count
+    }
+}
+
+actor GatedEventCache: EventCaching {
+    private let base: any EventCaching
+    private let restoring: Checkpoint?
+    private var popGate: Checkpoint?
+    private var countGate: (gate: Checkpoint, counted: Checkpoint)?
+
+    init(base: any EventCaching = InMemoryEventCache(), restoring: Checkpoint? = nil) {
+        self.base = base
+        self.restoring = restoring
+    }
+
+    func gateNextPop(with gate: Checkpoint) {
+        popGate = gate
+    }
+
+    /// Holds the next `count()` at `gate` until it opens or the counting task is cancelled, then opens `counted`.
+    func gateNextCount(with gate: Checkpoint, thenOpen counted: Checkpoint) {
+        countGate = (gate, counted)
+    }
+
+    func add(_ event: Event) async {
+        await base.add(event)
+    }
+
+    func pop() async -> [Event] {
+        let gate = popGate
+        popGate = nil
+        await gate?.pass()
+        return await base.pop()
+    }
+
+    func count() async -> Int {
+        let pending = countGate
+        countGate = nil
+        guard let pending else { return await base.count() }
+        await withTaskCancellationHandler {
+            await pending.gate.pass()
+        } onCancel: {
+            pending.gate.open()
+        }
+        let count = await base.count()
+        pending.counted.open()
+        return count
+    }
+
+    func persist() async {
+        await base.persist()
+    }
+
+    func restore() async {
+        await restoring?.pass()
+        await base.restore()
+    }
+}
+
+/// Polls `condition` every 2 ms until it holds or `timeout` passes, returning whether it held.
+func eventually(timeout: TimeInterval = 30, _ condition: () async -> Bool) async -> Bool {
+    for _ in 0..<Int(timeout / 0.002) {
+        if await condition() { return true }
+        try? await Task.sleep(nanoseconds: 2_000_000)
+    }
+    return await condition()
 }

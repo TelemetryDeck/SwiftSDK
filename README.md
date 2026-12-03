@@ -217,7 +217,17 @@ Let users opt out of analytics collection:
 await TelemetryDeck.setAnalyticsDisabled(true)
 ```
 
-While disabled, all events are silently dropped. Check the current state with `await TelemetryDeck.isAnalyticsDisabled`.
+While disabled, all events are dropped. Disabling also drops cached (pending and unsent) events, both queued and on disk.
+
+You can check if telemetry is currently disabled:
+
+```swift
+let isDisabled = await TelemetryDeck.isAnalyticsDisabled
+```
+
+Note: The setting is not persisted, meaning you will have to call setAnalyticsDisabled again the next time the application starts.
+
+You can call this method before  `TelemetryDeck.initialize` in order to ensure no events will be sent when the SDK is started.
 
 ## Shutting Down
 

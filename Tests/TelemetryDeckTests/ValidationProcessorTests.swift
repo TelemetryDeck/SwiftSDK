@@ -3,21 +3,6 @@ import Testing
 
 @testable import TelemetryDeck
 
-private final class Locked<T>: @unchecked Sendable {
-    private var value: T
-    private let lock = NSLock()
-
-    init(_ value: T) {
-        self.value = value
-    }
-
-    func withLock<R>(_ body: (inout T) -> R) -> R {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(&value)
-    }
-}
-
 final class SpyLogger: Logging, @unchecked Sendable {
     private let logCalls = Locked<[(level: LogLevel, message: String)]>([])
 

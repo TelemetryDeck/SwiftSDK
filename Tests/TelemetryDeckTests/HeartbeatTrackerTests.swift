@@ -130,7 +130,8 @@ struct HeartbeatTrackerTests {
             active: Bool = true,
             activityGate: Checkpoint? = nil,
             timerGate: Checkpoint? = nil,
-            sendGate: Checkpoint? = nil
+            sendGate: Checkpoint? = nil,
+            emitter: (any EventSending)? = nil
         ) async {
             let clock = clock
             let sleeper = sleeper
@@ -150,7 +151,7 @@ struct HeartbeatTrackerTests {
                 },
                 lifecycleEvents: { lifecycle.events() }
             )
-            await tracker.start(emitter: sender)
+            await tracker.start(emitter: emitter ?? sender)
         }
 
         func elapse(_ seconds: TimeInterval) async {
@@ -752,5 +753,61 @@ struct HeartbeatTrackerTests {
         await engine.shutdown()
 
         #expect(await engine.heartbeatTracker.isRunning == false)
+    }
+
+    @Test(arguments: [false, true])
+    func heartbeatsDueWhileAnalyticsIsDisabledAreNeverSent(startedWhileDisabled: Bool) async throws {
+        let configuration = TelemetryDeck.Config(appID: "test-app", namespace: "test")
+        let cache = InMemoryEventCache()
+        let client = ScriptedHTTPClient()
+        for _ in 0..<5 {
+            client.respond(statusCode: 200)
+        }
+        let engine = await TelemetryEngine.create(
+            configuration: configuration,
+            processors: [],
+            cache: cache,
+            transmitter: DefaultEventTransmitter(
+                configuration: configuration,
+                cache: cache,
+                logger: NoOpLogger(),
+                httpClient: client,
+                transmitInterval: 3_600
+            ),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: { LifecycleFeed().events() }
+        )
+        let harness = await Harness(emitter: engine)
+        let heartbeat = DefaultEvents.Session.heartbeat.rawValue
+
+        if !startedWhileDisabled {
+            await harness.tracker.startHeartbeats(.minute)
+            _ = await harness.sleeper.nextSleep()
+            await engine.flush()
+        }
+        let sentBeforeDisabling = try client.sentEventTypes().flatMap { $0 }
+        await engine.setAnalyticsDisabled(true)
+        if startedWhileDisabled {
+            await harness.tracker.startHeartbeats(.minute)
+            _ = await harness.sleeper.nextSleep()
+        }
+        await harness.elapse(60)
+        await engine.flush()
+        let cachedWhileDisabled = await cache.count()
+        let sentWhileDisabled = try client.sentEventTypes().flatMap { $0 }
+
+        await engine.setAnalyticsDisabled(false)
+        let cachedAfterEnabling = await cache.count()
+        await harness.elapse(60)
+        await engine.flush()
+        await harness.tracker.stop()
+        await engine.shutdown()
+
+        #expect(sentBeforeDisabling == (startedWhileDisabled ? [] : [heartbeat]))
+        #expect(cachedWhileDisabled == 0)
+        #expect(sentWhileDisabled == sentBeforeDisabling)
+        #expect(cachedAfterEnabling == 0)
+        #expect(try client.sentEventTypes().flatMap { $0 } == sentBeforeDisabling + [heartbeat])
     }
 }

@@ -842,4 +842,305 @@ struct PresetIntegrationTests {
         #expect(await cache.count() == 0)
         #expect(await TelemetryDeck.client() == nil)
     }
+
+    // MARK: - Analytics Disabled
+
+    private static func initialize(
+        cacheFileURL: URL,
+        client: ScriptedHTTPClient,
+        processors: [any EventProcessor]
+    ) async throws {
+        let configuration = TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test")
+        let cache = DefaultEventCache(fileURL: cacheFileURL)
+        try await TelemetryDeck.initialize(
+            configuration: configuration,
+            processors: processors,
+            cache: cache,
+            transmitter: DefaultEventTransmitter(
+                configuration: configuration,
+                cache: cache,
+                logger: NoOpLogger(),
+                httpClient: client,
+                transmitInterval: 0.01
+            ),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+    }
+
+    @Test
+    func analyticsDisabledBeforeInitializeSendsNothingUntilEnabled() async throws {
+        await TelemetryDeck.terminate()
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-disabled-at-launch-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let previousLaunch = DefaultEventCache(fileURL: fileURL)
+        await previousLaunch.add(makeEvent(type: "Previous.launch"))
+        await previousLaunch.persist()
+        let client = ScriptedHTTPClient()
+        for _ in 0..<5 {
+            client.respond(statusCode: 200)
+        }
+
+        await TelemetryDeck.event("Buffered.before.disabling")
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        await TelemetryDeck.event("Submitted.while.disabled")
+        #expect(await TelemetryDeck.isAnalyticsDisabled)
+
+        try await Self.initialize(cacheFileURL: fileURL, client: client, processors: [SessionTrackingProcessor()])
+        #expect(await TelemetryDeck.isAnalyticsDisabled)
+        await TelemetryDeck.flush()
+        await TelemetryDeck.terminate()
+
+        #expect(await TelemetryDeck.isAnalyticsDisabled)
+        #expect(try client.sentEventTypes().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+
+        await TelemetryDeck.setAnalyticsDisabled(false)
+        #expect(await !TelemetryDeck.isAnalyticsDisabled)
+        try await Self.initialize(cacheFileURL: fileURL, client: client, processors: [])
+        await TelemetryDeck.event("After.enabling")
+        await TelemetryDeck.flush()
+        await TelemetryDeck.terminate()
+
+        #expect(try client.sentEventTypes().flatMap { $0 } == ["After.enabling"])
+    }
+
+    @Test
+    func analyticsDisabledBeforeInitializeNeverStartsTheTransmitter() async throws {
+        await TelemetryDeck.terminate()
+        let cache = InMemoryEventCache()
+        let transmitter = CallRecordingTransmitter()
+
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+            processors: [SessionTrackingProcessor()],
+            cache: cache,
+            transmitter: transmitter,
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+        let cachedCount = await cache.count()
+        await TelemetryDeck.terminate()
+        await TelemetryDeck.setAnalyticsDisabled(false)
+
+        #expect(cachedCount == 0)
+        #expect(await !transmitter.calls.contains(.start))
+    }
+
+    @Test
+    func eventsSubmittedBeforeInitializeAreKeptOnlyIfSubmittedAfterTheLastEnable() async throws {
+        await TelemetryDeck.terminate()
+        let cache = InMemoryEventCache()
+
+        await TelemetryDeck.event("Buffered.before.disabling")
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        await TelemetryDeck.event("Submitted.while.disabled")
+        await TelemetryDeck.setAnalyticsDisabled(false)
+        await TelemetryDeck.event("Submitted.after.enabling")
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: SpyEventTransmitter(),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+
+        #expect(await cache.pop().map(\.type) == ["Submitted.after.enabling"])
+        await TelemetryDeck.terminate()
+    }
+
+    @Test
+    func analyticsDisabledAndEnabledAgainBeforeInitializeDropsTheSnapshot() async throws {
+        await TelemetryDeck.terminate()
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-disabled-before-initialize-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let previousLaunch = DefaultEventCache(fileURL: fileURL)
+        await previousLaunch.add(makeEvent(type: "Previous.launch"))
+        await previousLaunch.persist()
+        let cache = DefaultEventCache(fileURL: fileURL)
+        let transmitter = CallRecordingTransmitter()
+
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        await TelemetryDeck.setAnalyticsDisabled(false)
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: transmitter,
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+        let cachedCount = await cache.count()
+        let isTransmitting = await transmitter.isRunning
+        await TelemetryDeck.terminate()
+
+        #expect(cachedCount == 0)
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+        #expect(isTransmitting)
+    }
+
+    @Test
+    func digaTreatmentEventsSubmittedWhileAnalyticsIsDisabledAreNeverSent() async throws {
+        await TelemetryDeck.terminate()
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-disabled-diga-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let client = ScriptedHTTPClient()
+        for _ in 0..<5 {
+            client.respond(statusCode: 200)
+        }
+        let treatmentEvents = ["TelemetryDeck.DIGA.Treatment.started", "TelemetryDeck.DIGA.Treatment.finished"]
+        try await Self.initialize(cacheFileURL: fileURL, client: client, processors: [ValidationProcessor()])
+
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        for name in treatmentEvents {
+            await TelemetryDeck.event(name)
+        }
+        await TelemetryDeck.flush()
+        let sentWhileDisabled = try client.sentEventTypes()
+        await TelemetryDeck.setAnalyticsDisabled(false)
+        for name in treatmentEvents {
+            await TelemetryDeck.event(name)
+        }
+        await TelemetryDeck.flush()
+        await TelemetryDeck.terminate()
+
+        #expect(sentWhileDisabled.isEmpty)
+        #expect(try client.sentEventTypes().flatMap { $0 } == treatmentEvents)
+    }
+
+    enum InitializationStep: Sendable {
+        case restore
+        case processorStart
+    }
+
+    @Test(arguments: [InitializationStep.restore, .processorStart], [false, true])
+    func analyticsDisabledWhileInitializingDropsTheSnapshotBeforeAnythingIsTransmitted(
+        disabledDuring step: InitializationStep,
+        reenablesBeforeItFinishes: Bool
+    ) async throws {
+        await TelemetryDeck.terminate()
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("test-disabled-initializing-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let previousLaunch = DefaultEventCache(fileURL: fileURL)
+        await previousLaunch.add(makeEvent(type: "Previous.launch"))
+        await previousLaunch.persist()
+        let restoring = Checkpoint()
+        let cache = GatedEventCache(base: DefaultEventCache(fileURL: fileURL), restoring: restoring)
+        let processor = InitializationProbeProcessor(holdsStart: step == .processorStart)
+        var starts = processor.starts.makeAsyncIterator()
+        let transmitter = CallRecordingTransmitter()
+
+        let initialization = Task {
+            try await TelemetryDeck.initialize(
+                configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+                processors: [processor],
+                cache: cache,
+                transmitter: transmitter,
+                logger: NoOpLogger(),
+                storage: InMemoryProcessorStorage()
+            )
+        }
+        switch step {
+        case .restore:
+            await restoring.waitForArrival()
+        case .processorStart:
+            restoring.open()
+            await starts.next()
+        }
+        await TelemetryDeck.setAnalyticsDisabled(true)
+        if reenablesBeforeItFinishes {
+            await TelemetryDeck.setAnalyticsDisabled(false)
+        }
+        let callsWhileInitializing = await transmitter.calls
+        restoring.open()
+        await processor.releaseStart()
+        try await initialization.value
+        let cachedTypes = await cache.pop().map(\.type)
+        let isEngineDisabled = await TelemetryDeck.client()?.isAnalyticsDisabled
+        let calls = await transmitter.calls
+        await TelemetryDeck.terminate()
+        await TelemetryDeck.setAnalyticsDisabled(false)
+
+        #expect(!callsWhileInitializing.contains(.start))
+        #expect(cachedTypes.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+        #expect(isEngineDisabled == !reenablesBeforeItFinishes)
+        #expect(calls.contains(.start) == reenablesBeforeItFinishes)
+    }
+
+    @Test
+    func overlappingAnalyticsSettingChangesApplyOneAtATimeInTheOrderTheyWereMade() async throws {
+        await TelemetryDeck.terminate()
+        let cache = GatedEventCache()
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: CallRecordingTransmitter(),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+        await TelemetryDeck.event("Queued")
+
+        let popGate = Checkpoint()
+        await cache.gateNextPop(with: popGate)
+        let firstDisable = Task { await TelemetryDeck.setAnalyticsDisabled(true) }
+        await popGate.waitForArrival()
+        let hasReturned = Locked(false)
+        let secondDisableThenEnable = Task {
+            await TelemetryDeck.setAnalyticsDisabled(true)
+            let cachedCount = await cache.count()
+            hasReturned.withLock { $0 = true }
+            await TelemetryDeck.setAnalyticsDisabled(false)
+            await TelemetryDeck.event("After.reenabling")
+            return cachedCount
+        }
+        let returnedWhileTheFirstWasDiscarding = await eventually(timeout: 0.2) { hasReturned.withLock { $0 } }
+        popGate.open()
+        let cachedWhenTheSecondReturned = await secondDisableThenEnable.value
+        await firstDisable.value
+        let cachedTypes = await cache.pop().map(\.type)
+        await TelemetryDeck.terminate()
+
+        #expect(!returnedWhileTheFirstWasDiscarding)
+        #expect(cachedWhenTheSecondReturned == 0)
+        #expect(cachedTypes == ["After.reenabling"])
+    }
+
+    @Test
+    func eventSentAfterDisablingIsDroppedWhileAnEarlierEnableIsStillBeingApplied() async throws {
+        await TelemetryDeck.terminate()
+        let cache = InMemoryEventCache()
+        let transmitter = CallRecordingTransmitter()
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "analytics-disabled-test", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: transmitter,
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage()
+        )
+        await TelemetryDeck.setAnalyticsDisabled(true)
+
+        let startGate = Checkpoint()
+        await transmitter.gateStarts(with: startGate)
+        let enabling = Task { await TelemetryDeck.setAnalyticsDisabled(false) }
+        await startGate.waitForArrival()
+        let disabling = Task { await TelemetryDeck.setAnalyticsDisabled(true) }
+        let isDisabledOnceCalled = await eventually { await TelemetryDeck.isAnalyticsDisabled }
+        await TelemetryDeck.event("After.disabling")
+        let cachedWhileTheEnableIsApplied = await cache.count()
+        startGate.open()
+        await enabling.value
+        await disabling.value
+        let isEngineDisabled = await TelemetryDeck.client()?.isAnalyticsDisabled
+        await TelemetryDeck.terminate()
+        await TelemetryDeck.setAnalyticsDisabled(false)
+
+        #expect(isDisabledOnceCalled)
+        #expect(cachedWhileTheEnableIsApplied == 0)
+        #expect(isEngineDisabled == true)
+    }
 }

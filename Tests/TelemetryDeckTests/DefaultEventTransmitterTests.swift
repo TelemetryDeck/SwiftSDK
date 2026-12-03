@@ -1182,16 +1182,3 @@ private final class SequencedHTTPClient: HTTPDataLoader, @unchecked Sendable {
         return (Data(), response)
     }
 }
-
-private final class Locked<T>: @unchecked Sendable {
-    private var value: T
-    private let lock = NSLock()
-
-    init(_ value: T) {
-        self.value = value
-    }
-
-    func withLock<R>(_ body: (inout T) -> R) -> R {
-        lock.withLock { body(&value) }
-    }
-}

@@ -2,7 +2,11 @@ import Foundation
 
 private actor TelemetryDeckStorage {
     var client: TelemetryEngine?
+    private var initializingClient: TelemetryEngine?
     var logger: any Logging = DefaultLogger()
+    private(set) var analyticsDisabled = false
+    private var disabledWithoutClient = false
+    private var analyticsSettingChange: Task<Void, Never>?
     private var buffer: [EventInput] = []
     private var isChangingClient = false
     private var clientChangeWaiters: [CheckedContinuation<Void, Never>] = []
@@ -21,9 +25,22 @@ private actor TelemetryDeckStorage {
         return true
     }
 
-    /// Installs the initialized client, sends the buffered events through it, and releases the reservation.
+    func makeInitializingClient(
+        _ makeClient: @Sendable (_ analyticsDisabled: Bool, _ discardsRestoredEvents: Bool) -> TelemetryEngine
+    ) -> TelemetryEngine {
+        assert(isChangingClient)
+        assert(client == nil && initializingClient == nil)
+        let client = makeClient(analyticsDisabled, disabledWithoutClient)
+        disabledWithoutClient = false
+        initializingClient = client
+        return client
+    }
+
+    /// Installs the started client, sends the buffered events through it, and releases the reservation.
     func completeInitialization(with client: TelemetryEngine) async {
         assert(isChangingClient)
+        assert(initializingClient === client)
+        initializingClient = nil
         self.client = client
         await drainBuffer()
         releaseClientChange()
@@ -64,11 +81,34 @@ private actor TelemetryDeckStorage {
     }
 
     func send(_ input: EventInput) async {
+        guard !analyticsDisabled else { return }
         if let client {
             await client.send(input)
         } else {
             buffer.append(input)
         }
+    }
+
+    /// When `true`, the SDK will discard new events. Events currently being sent are allowed to complete, however any prevoiusly cached events are dropped.
+    func setAnalyticsDisabled(_ disabled: Bool) async {
+        analyticsDisabled = disabled
+        if disabled {
+            buffer = []
+            if client == nil && initializingClient == nil {
+                disabledWithoutClient = true
+            }
+        }
+        let previous = analyticsSettingChange
+        let change = Task {
+            await previous?.value
+            await applyAnalyticsDisabled(disabled)
+        }
+        analyticsSettingChange = change
+        await change.value
+    }
+
+    private func applyAnalyticsDisabled(_ disabled: Bool) async {
+        await (client ?? initializingClient)?.setAnalyticsDisabled(disabled || analyticsDisabled)
     }
 
     private func drainBuffer() async {
@@ -220,14 +260,19 @@ public enum TelemetryDeck {
         let resolvedLogger = logger ?? DefaultLogger()
         await storage.setLogger(resolvedLogger)
 
-        let client = await TelemetryEngine.create(
-            configuration: configuration,
-            processors: processors,
-            cache: cache,
-            transmitter: transmitter,
-            logger: resolvedLogger,
-            storage: processorStorage
-        )
+        let client = await storage.makeInitializingClient { analyticsDisabled, discardsRestoredEvents in
+            TelemetryEngine(
+                configuration: configuration,
+                processors: processors,
+                cache: cache,
+                transmitter: transmitter,
+                logger: resolvedLogger,
+                storage: processorStorage,
+                analyticsDisabled: analyticsDisabled,
+                discardsRestoredEvents: discardsRestoredEvents
+            )
+        }
+        await client.start()
         await storage.completeInitialization(with: client)
     }
 
@@ -339,18 +384,20 @@ public enum TelemetryDeck {
     // MARK: - Analytics Disabled
 
     /// Enables or disables analytics collection; while disabled, events are silently dropped.
+    ///
+    /// Disabling drops every event not yet sent, both queued and on disk.
+    /// The setting is kept for the lifetime of the process, including across `terminate()`, but not stored on disk.
+    /// To start with analytics disabled, call this before `initialize`: no event from that launch or an earlier one is sent.
     @concurrent
     public static func setAnalyticsDisabled(_ disabled: Bool) async {
-        guard let client = await storage.client else { return }
-        await client.setAnalyticsDisabled(disabled)
+        await storage.setAnalyticsDisabled(disabled)
     }
 
     /// Whether analytics collection is currently disabled.
     @concurrent
     public static var isAnalyticsDisabled: Bool {
         get async {
-            guard let client = await storage.client else { return false }
-            return await client.isAnalyticsDisabled
+            await storage.analyticsDisabled
         }
     }
 
