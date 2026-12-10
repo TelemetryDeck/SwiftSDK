@@ -190,6 +190,11 @@ final class SessionManager: @unchecked Sendable {
 
         // start automatic duration counting of new session
         self.updateSessionDuration()
+        self.startSessionTimer()
+    }
+
+    private func startSessionTimer() {
+        self.sessionDurationUpdater?.invalidate()
         self.sessionDurationUpdater = Timer.scheduledTimer(
             timeInterval: 1,
             target: self,
@@ -257,22 +262,18 @@ final class SessionManager: @unchecked Sendable {
         self.persistenceQueue.sync {}
     }
 
+    // Not `private` so tests can drive the lifecycle directly instead of posting app notifications.
     @objc
-    private func handleDidEnterBackgroundNotification() {
+    func handleDidEnterBackgroundNotification() {
         self.updateSessionDuration()
         self.stopSessionTimer()
     }
 
+    // Not `private` so tests can drive the lifecycle directly instead of posting app notifications.
     @objc
-    private func handleWillEnterForegroundNotification() {
+    func handleWillEnterForegroundNotification() {
         self.updateSessionDuration()
-        self.sessionDurationUpdater = Timer.scheduledTimer(
-            timeInterval: 1,
-            target: self,
-            selector: #selector(updateSessionDuration),
-            userInfo: nil,
-            repeats: true
-        )
+        self.startSessionTimer()
     }
 
     private func updateDistinctDaysUsed() {

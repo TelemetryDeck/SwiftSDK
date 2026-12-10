@@ -37,17 +37,10 @@ struct SessionManagerConcurrencyTests {
     /// array once the session has been running at least that long.
     private static let minimumPersistableSessionDuration: TimeInterval = 1.05
 
-    private static func makeIsolatedDefaults() -> (defaults: UserDefaults, suiteName: String) {
-        let suiteName = "\(Self.defaultsSuiteNamePrefix)-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return (defaults, suiteName)
-    }
-
     /// Primes the duration bookkeeping and returns a manager whose next tick will persist, along
     /// with the name of its isolated suite so the caller can wipe it once the test is done.
     private static func makeManagerReadyToPersist() -> (manager: SessionManager, suiteName: String) {
-        let (defaults, suiteName) = Self.makeIsolatedDefaults()
+        let (defaults, suiteName) = UserDefaults.makeIsolatedSuite(prefix: Self.defaultsSuiteNamePrefix)
         let manager = SessionManager(defaults: defaults)
         manager.updateSessionDuration()
         Thread.sleep(forTimeInterval: Self.minimumPersistableSessionDuration)
