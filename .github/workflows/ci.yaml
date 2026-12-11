@@ -19,32 +19,53 @@ jobs:
     #     - name: Lint
     #       run: make checklint
     test:
-        name: Test ${{ matrix.xcodebuildCommand }}
+        name: ${{ matrix.platform }} - ${{ matrix.xcodebuildCommand }}
         runs-on: "macos-26"
         strategy:
             fail-fast: true
             matrix:
-                xcodebuildCommand:
-                    - "-sdk iphonesimulator -destination 'platform=iOS Simulator,OS=26.5,name=iPhone 17'"
-                    - "-sdk macosx -destination 'platform=macOS'"
-                    - "-sdk xrsimulator -destination 'platform=visionOS Simulator,OS=26.5,name=Apple Vision Pro'"
-                    - "-sdk appletvsimulator -destination 'platform=tvOS Simulator,OS=26.5,name=Apple TV 4K (3rd generation)'"
-                    - "-sdk watchsimulator -destination 'platform=watchOS Simulator,OS=26.5,name=Apple Watch Series 11 (46mm)'"
-                    - "build -destination 'platform=macOS,variant=Mac Catalyst'"
+                include:
+                    - platform: iOS
+                      simulatorRuntime: iOS
+                      sdk: iphonesimulator
+                      xcodebuildCommand: "test -sdk iphonesimulator"
+                    - platform: macOS
+                      xcodebuildCommand: "test -sdk macosx -destination 'platform=macOS'"
+                    - platform: visionOS
+                      simulatorRuntime: xrOS
+                      sdk: xrsimulator
+                      xcodebuildCommand: "test -sdk xrsimulator"
+                    - platform: tvOS
+                      simulatorRuntime: tvOS
+                      sdk: appletvsimulator
+                      xcodebuildCommand: "test -sdk appletvsimulator"
+                    - platform: watchOS
+                      simulatorRuntime: watchOS
+                      sdk: watchsimulator
+                      xcodebuildCommand: "test -sdk watchsimulator"
+                    - platform: Mac Catalyst
+                      xcodebuildCommand: "test -destination 'platform=macOS,variant=Mac Catalyst'"
         steps:
             - name: Repository checkout
               uses: actions/checkout@v6
-            - name: Select Xcode version
-              run: sudo xcode-select -s '/Applications/Xcode_26.5.0.app/Contents/Developer'
-            - name: Build and Test
-              run: xcodebuild test -scheme TelemetryDeck-Package ${{ matrix.xcodebuildCommand }}
+            - name: Run xcodebuild
+              run: |
+                  if [ -n "${{ matrix.simulatorRuntime }}" ]; then
+                      ver=$(xcrun --sdk "${{ matrix.sdk }}" --show-sdk-version)
+                      runtime="com.apple.CoreSimulator.SimRuntime.${{ matrix.simulatorRuntime }}-${ver//./-}"
+                      udid=$(xcrun simctl list devices available -j | jq -r --arg runtime "$runtime" 'first(.devices[$runtime][]?) | .udid')
+                      if [ -z "$udid" ]; then
+                          echo "::error::No available ${{ matrix.platform }} $ver simulator"
+                          exit 1
+                      fi
+                      set -- -destination "id=$udid"
+                  fi
+                  xcodebuild -scheme TelemetryDeck-Package ${{ matrix.xcodebuildCommand }} "$@"
     thread-sanitizer:
         name: Thread Sanitizer
         runs-on: "macos-26"
         steps:
             - name: Repository checkout
               uses: actions/checkout@v6
-            - name: Select Xcode version
-              run: sudo xcode-select -s '/Applications/Xcode_26.5.0.app/Contents/Developer'
             - name: Test with Thread Sanitizer
               run: swift test --sanitize=thread --filter SessionManagerConcurrencyTests
