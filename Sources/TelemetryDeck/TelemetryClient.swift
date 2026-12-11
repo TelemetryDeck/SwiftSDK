@@ -10,7 +10,7 @@ import Foundation
     import TVUIKit
 #endif
 
-let sdkVersion = "2.14.2"
+let sdkVersion = "2.14.3"
 
 /// Configuration for TelemetryManager
 ///
