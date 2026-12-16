@@ -56,6 +56,7 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging, Analytic
         await beginTracking()
     }
 
+    /// Stops session monitoring.
     public func stop() async {
         lifecycleTask?.cancel()
         lifecycleTask = nil

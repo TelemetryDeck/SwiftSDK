@@ -89,7 +89,9 @@ private actor TelemetryDeckStorage {
         }
     }
 
-    /// When `true`, the SDK will discard new events. Events currently being sent are allowed to complete, however any prevoiusly cached events are dropped.
+    /// When `true`, the SDK will discard new events.
+    ///
+    /// Events currently being sent may be allowed to complete, however any prevoiusly cached events are dropped.
     func setAnalyticsDisabled(_ disabled: Bool) async {
         analyticsDisabled = disabled
         if disabled {
