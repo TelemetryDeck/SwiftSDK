@@ -165,6 +165,72 @@ struct InMemorySessionProcessorTests {
 
         await processor.stop()
     }
+
+    @Test
+    func defaultInMemoryProcessorsHaveNoPersistentSessionTracking() {
+        let processors = TelemetryDeck.defaultInMemoryProcessors()
+        #expect(!processors.contains { $0 is SessionTrackingProcessor })
+        #expect(processors.contains { $0 is InMemorySessionProcessor })
+    }
+
+    @Test
+    func relaunchWithinBackgroundThresholdBeginsNewSession() async throws {
+        let storage = InMemoryProcessorStorage()
+        var sessionIDs: [String] = []
+        for _ in 0..<2 {
+            let cache = InMemoryEventCache()
+            let engine = await TelemetryEngine.create(
+                configuration: testConfig,
+                processors: TelemetryDeck.defaultInMemoryProcessors(),
+                cache: cache,
+                transmitter: SpyEventTransmitter(),
+                logger: NoOpLogger(),
+                storage: storage,
+                lifecycleEvents: { LifecycleFeed().events() }
+            )
+            let processor = try #require(await engine.processor(ofType: InMemorySessionProcessor.self))
+            let sessionID = await processor.currentSessionID().uuidString
+            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+            #expect(started.map(\.sessionID) == [sessionID])
+            await processor.handleBackground()
+            await engine.shutdown()
+            sessionIDs.append(sessionID)
+        }
+
+        #expect(Set(sessionIDs).count == 2)
+    }
+
+    @Test
+    func enablingAnalyticsBeginsNewSessionWithSessionStarted() async throws {
+        let cache = InMemoryEventCache()
+        let processor = InMemorySessionProcessor()
+        let engine = await TelemetryEngine.create(
+            configuration: testConfig,
+            processors: [processor],
+            cache: cache,
+            transmitter: SpyEventTransmitter(),
+            logger: NoOpLogger(),
+            storage: InMemoryProcessorStorage(),
+            lifecycleEvents: { LifecycleFeed().events() },
+            analyticsDisabled: true
+        )
+        var sessionIDs = [await processor.currentSessionID()]
+        #expect(await cache.pop().isEmpty)
+
+        for disablesFirst in [false, true] {
+            if disablesFirst {
+                await engine.setAnalyticsDisabled(true)
+            }
+            await engine.setAnalyticsDisabled(false)
+            let sessionID = await processor.currentSessionID()
+            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+            #expect(started.map(\.sessionID) == [sessionID.uuidString])
+            sessionIDs.append(sessionID)
+        }
+
+        #expect(Set(sessionIDs).count == 3)
+        await engine.shutdown()
+    }
 }
 
 @Suite

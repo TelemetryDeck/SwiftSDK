@@ -2,12 +2,14 @@ import Foundation
 
 /// A session processor that keeps state entirely in memory.
 ///
-public actor InMemorySessionProcessor: EventProcessor, SessionManaging {
+public actor InMemorySessionProcessor: EventProcessor, SessionManaging, AnalyticsSettingFollowing {
     private let sendSessionStartedEvent: Bool
     private let dateProvider: DateProvider
 
     private var currentSession: UUID
     private var backgroundDate: Date?
+    private var analyticsDisabled = false
+    private var isTracking = false
     private var lifecycleTask: Task<Void, Never>?
     private var emitter: (any EventSending)?
 
@@ -34,6 +36,7 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging {
     public func startNewSession() async -> UUID {
         let newID = UUID()
         currentSession = newID
+        guard isTracking else { return newID }
         if sendSessionStartedEvent {
             await emitSessionStarted()
         }
@@ -49,15 +52,14 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging {
             onForeground: { await self.handleForeground() }
         )
 
-        if sendSessionStartedEvent {
-            await emitSessionStarted()
-        }
+        guard !analyticsDisabled else { return }
+        await beginTracking()
     }
 
-    /// Cancels the lifecycle subscription and releases the event emitter reference.
     public func stop() async {
         lifecycleTask?.cancel()
         lifecycleTask = nil
+        endTracking()
         emitter = nil
     }
 
@@ -73,10 +75,12 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging {
     }
 
     func handleBackground() {
+        guard isTracking else { return }
         backgroundDate = dateProvider.now()
     }
 
     func handleForeground() async {
+        guard isTracking else { return }
         guard let bgDate = backgroundDate,
             dateProvider.now().timeIntervalSince(bgDate) > SessionConstants.backgroundThreshold
         else {
@@ -88,6 +92,31 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging {
         if sendSessionStartedEvent {
             await emitSessionStarted()
         }
+    }
+
+    func setAnalyticsDisabled(_ disabled: Bool) async {
+        guard disabled != analyticsDisabled else { return }
+        analyticsDisabled = disabled
+        guard lifecycleTask != nil else { return }
+        if disabled {
+            endTracking()
+        } else {
+            await beginTracking()
+        }
+    }
+
+    private func beginTracking() async {
+        isTracking = true
+        currentSession = UUID()
+        if sendSessionStartedEvent {
+            await emitSessionStarted()
+        }
+    }
+
+    private func endTracking() {
+        isTracking = false
+        currentSession = UUID()
+        backgroundDate = nil
     }
 
     private func emitSessionStarted() async {

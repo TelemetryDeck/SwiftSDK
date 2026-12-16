@@ -3,12 +3,6 @@ import Testing
 
 @testable import TelemetryDeck
 
-#if canImport(AppKit)
-    import AppKit
-#elseif canImport(UIKit)
-    import UIKit
-#endif
-
 @Suite
 struct SessionProcessorTests {
     @Test
@@ -54,26 +48,25 @@ struct SessionProcessorTests {
 
     @Test
     func foregroundAfterShortBackgroundKeepsSameSession() async throws {
-        let processor = SessionTrackingProcessor(sendSessionStartedEvent: false)
+        let clock = MutableClock()
+        let lifecycle = LifecycleFeed()
+        let processor = SessionTrackingProcessor.isolated(clock: clock, lifecycleEvents: { lifecycle.events() })
         let storage = InMemoryProcessorStorage()
         await processor.start(storage: storage, logger: DefaultLogger(), emitter: MockEventSender())
 
         let sessionBeforeBackground = await processor.currentSessionID()
 
-        #if canImport(AppKit)
-            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            NotificationCenter.default.post(name: NSApplication.willBecomeActiveNotification, object: nil)
-        #elseif canImport(UIKit) && !os(watchOS)
-            NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-        #endif
-
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        lifecycle.post(.background)
+        #expect(await eventually { await storage.data(forKey: "resumableSession") != nil })
+        clock.advance(by: SessionConstants.backgroundThreshold)
+        lifecycle.post(.foreground)
+        #expect(await lifecycle.postTermination(timeout: 5))
 
         let sessionAfterForeground = await processor.currentSessionID()
         #expect(sessionBeforeBackground == sessionAfterForeground)
+        let resumableData = try #require(await storage.data(forKey: "resumableSession"))
+        let resumable = try #require(try JSONSerialization.jsonObject(with: resumableData) as? [String: Any])
+        #expect(resumable["bg"] as? Double == clock.now.timeIntervalSinceReferenceDate)
 
         await processor.stop()
     }
@@ -90,7 +83,7 @@ struct SessionProcessorTests {
     @Test
     func shortBackgroundKeepsSameSession() async throws {
         let clock = MutableClock()
-        let processor = SessionTrackingProcessor(sendSessionStartedEvent: false, dateProvider: clock.dateProvider)
+        let processor = SessionTrackingProcessor.isolated(clock: clock)
         let storage = InMemoryProcessorStorage()
         await processor.start(storage: storage, logger: DefaultLogger(), emitter: MockEventSender())
 
@@ -109,7 +102,7 @@ struct SessionProcessorTests {
     @Test
     func longBackgroundRotatesSession() async throws {
         let clock = MutableClock()
-        let processor = SessionTrackingProcessor(sendSessionStartedEvent: false, dateProvider: clock.dateProvider)
+        let processor = SessionTrackingProcessor.isolated(clock: clock)
         let storage = InMemoryProcessorStorage()
         await processor.start(storage: storage, logger: DefaultLogger(), emitter: MockEventSender())
 
@@ -128,7 +121,7 @@ struct SessionProcessorTests {
     @Test
     func stopPersistsTheLatestSessionDurationAfterRepeatedBackgrounds() async throws {
         let clock = MutableClock()
-        let processor = SessionTrackingProcessor(sendSessionStartedEvent: false, dateProvider: clock.dateProvider)
+        let processor = SessionTrackingProcessor.isolated(clock: clock)
         let storage = WriteOverlapTrackingStorage()
         await processor.start(storage: storage, logger: DefaultLogger(), emitter: MockEventSender())
 
@@ -139,8 +132,7 @@ struct SessionProcessorTests {
         }
         await processor.stop()
 
-        let data = try #require(await storage.data(forKey: "recentSessions"))
-        let sessions = try #require(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let sessions = try await storedSessions(storage)
         #expect(sessions.last?["dn"] as? Int == 500)
         #expect(await storage.maxConcurrentDataWrites == 1)
     }

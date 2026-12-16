@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 @testable import TelemetryDeck
 
@@ -289,6 +290,73 @@ final class LifecycleFeed: @unchecked Sendable {
                 result.resume(returning: continuation?.yieldTermination(timeout: timeout) ?? false)
             }.start()
         }
+    }
+}
+
+extension SessionTrackingProcessor {
+    static func isolated(
+        clock: MutableClock,
+        sendSessionStartedEvent: Bool = false,
+        isAppActive: Bool = true,
+        activityGate: Checkpoint? = nil,
+        lifecycleEvents: @escaping @Sendable () -> AsyncStream<LifecycleEvent> = { LifecycleFeed().events() }
+    ) -> SessionTrackingProcessor {
+        SessionTrackingProcessor(
+            sendSessionStartedEvent: sendSessionStartedEvent,
+            dateProvider: clock.dateProvider,
+            isAppActive: {
+                await activityGate?.pass()
+                return isAppActive
+            },
+            lifecycleEvents: lifecycleEvents
+        )
+    }
+}
+
+func retentionPayload(_ processor: SessionTrackingProcessor) async throws -> [String: PayloadValue] {
+    let pipeline = ProcessorPipeline(
+        processors: [processor],
+        finalizer: EventFinalizer(configuration: TelemetryDeck.Config(appID: "test-app", namespace: "test-ns"))
+    )
+    return try await pipeline.process(EventInput("Test.signal"), context: EventContext()).payload
+}
+
+func seedSessions(_ sessions: [(startedAt: TimeInterval, seconds: Int)], in storage: any ProcessorStorage) async {
+    let entries = sessions.map { "{\"st\":\($0.startedAt),\"dn\":\($0.seconds)}" }.joined(separator: ",")
+    await storage.set(Data("[\(entries)]".utf8), forKey: "recentSessions")
+}
+
+func storedSessions(_ storage: any ProcessorStorage) async throws -> [[String: Any]] {
+    let data = try #require(await storage.data(forKey: "recentSessions"))
+    return try #require(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+}
+
+final class HeldLifecycleEvents: Sendable {
+    let hold = Checkpoint()
+    let cancellations = Locked(0)
+    private let pending: Locked<[LifecycleEvent]>
+
+    init(_ events: [LifecycleEvent]) {
+        pending = Locked(events)
+    }
+
+    func events() -> AsyncStream<LifecycleEvent> {
+        AsyncStream(
+            unfolding: { [pending, hold] in
+                guard let event = pending.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) else {
+                    let cancelled = Checkpoint()
+                    await withTaskCancellationHandler {
+                        await cancelled.pass()
+                    } onCancel: {
+                        cancelled.open()
+                    }
+                    return nil
+                }
+                await hold.pass()
+                return event
+            },
+            onCancel: { [cancellations] in cancellations.withLock { $0 += 1 } }
+        )
     }
 }
 

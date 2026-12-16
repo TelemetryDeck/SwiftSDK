@@ -116,6 +116,7 @@ actor TelemetryEngine: EventSending {
         if analyticsDisabledCount > 0 {
             await discardQueuedEvents()
         }
+        await setSessionTrackingDisabled(analyticsDisabledCount > 0)
         for processor in processors {
             await processor.start(storage: storage, logger: logger, emitter: self)
         }
@@ -123,6 +124,7 @@ actor TelemetryEngine: EventSending {
         await heartbeatTracker.start(emitter: self)
         isStarting = false
         await beginStateChange()
+        await setSessionTrackingDisabled(analyticsDisabled)
         await startTransmitting()
         endStateChange()
         setupLifecycleObservers()
@@ -172,23 +174,24 @@ actor TelemetryEngine: EventSending {
     }
 
     /// Enables or disables analytics; while disabled, events are silently dropped.
-    ///
-    /// Disabling stops the transmitter and drops every event queued before it, including events still being processed and
-    /// the snapshot on disk.
     func setAnalyticsDisabled(_ disabled: Bool) async {
-        if disabled {
-            analyticsDisabled = true
-            analyticsDisabledCount += 1
-        }
-        let disabledCountAtStart = analyticsDisabledCount
-        await beginStateChange()
-        defer { endStateChange() }
         guard disabled else {
+            let disabledCountAtStart = analyticsDisabledCount
+            await beginStateChange()
+            defer { endStateChange() }
             guard analyticsDisabledCount == disabledCountAtStart else { return }
             analyticsDisabled = false
+            await setSessionTrackingDisabled(false)
             await startTransmitting()
             return
         }
+        analyticsDisabled = true
+        analyticsDisabledCount += 1
+        async let sessionTrackingStopped: Void = setSessionTrackingDisabled(true)
+        await beginStateChange()
+        defer { endStateChange() }
+        await sessionTrackingStopped
+        await setSessionTrackingDisabled(true)
         await discardQueuedEvents()
         await transmitter.stop()
         await waitForCacheWork()
@@ -324,6 +327,12 @@ actor TelemetryEngine: EventSending {
             return
         }
         stateChangeWaiters.removeFirst().resume()
+    }
+
+    private func setSessionTrackingDisabled(_ disabled: Bool) async {
+        for case let processor as any AnalyticsSettingFollowing in processors {
+            await processor.setAnalyticsDisabled(disabled)
+        }
     }
 
     private func discardQueuedEvents() async {
