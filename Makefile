@@ -5,7 +5,7 @@ help:
 
 
 test: ## Run unit tests
-	@swift test
+	@swift test --no-parallel
 
 build: ## Build the library
 	@swift build
