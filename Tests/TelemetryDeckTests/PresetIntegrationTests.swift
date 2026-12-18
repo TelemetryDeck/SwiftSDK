@@ -558,6 +558,33 @@ struct PresetIntegrationTests {
         await TelemetryDeck.terminate()
     }
 
+    // MARK: - Event Names and Parameter Keys
+
+    @Test
+    func stringEnumNamesTheEvent() async throws {
+        enum AppEvent: String {
+            case launched = "App.launched"
+        }
+        await TelemetryDeck.terminate()
+
+        let cache = InMemoryEventCache()
+        try await TelemetryDeck.initialize(
+            configuration: TelemetryDeck.Config(appID: "string-enum-test", namespace: "test"),
+            processors: [],
+            cache: cache,
+            transmitter: SpyEventTransmitter(),
+            logger: NoOpLogger()
+        )
+
+        await TelemetryDeck.event(AppEvent.launched)
+
+        let events = await cache.pop()
+        #expect(events.count == 1)
+        #expect(events[0].type == "App.launched")
+
+        await TelemetryDeck.terminate()
+    }
+
     // MARK: - Purchases
 
     @Test

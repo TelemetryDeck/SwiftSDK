@@ -50,7 +50,7 @@ extension TelemetryDeck {
         floatValue: Double? = nil,
         customUserID: String? = nil
     ) async {
-        var errorParameters: EventParameters = [DefaultParams.Error.id.rawValue: id]
+        var errorParameters: EventParameters = [DefaultParams.Error.id: id]
 
         if let category {
             errorParameters[DefaultParams.Error.category] = category.rawValue

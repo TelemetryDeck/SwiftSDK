@@ -209,8 +209,8 @@ public actor SessionTrackingProcessor: EventProcessor, SessionManaging, Analytic
             let dateStr = firstSessionDate ?? dateString(from: dateProvider.now())
             await emitter.send(
                 EventInput(
-                    DefaultEvents.Acquisition.newInstallDetected.rawValue,
-                    parameters: [DefaultParams.Acquisition.firstSessionDate.rawValue: dateStr],
+                    DefaultEvents.Acquisition.newInstallDetected,
+                    parameters: [DefaultParams.Acquisition.firstSessionDate: dateStr],
                     skipsReservedPrefixValidation: true
                 )
             )
@@ -386,7 +386,7 @@ public actor SessionTrackingProcessor: EventProcessor, SessionManaging, Analytic
     }
 
     private func emitSessionStarted() async {
-        await emitter?.send(EventInput(DefaultEvents.Session.started.rawValue, skipsReservedPrefixValidation: true))
+        await emitter?.send(EventInput(DefaultEvents.Session.started, skipsReservedPrefixValidation: true))
     }
 
     private func cleanOldSessions() {

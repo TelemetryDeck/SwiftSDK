@@ -121,6 +121,6 @@ public actor InMemorySessionProcessor: EventProcessor, SessionManaging, Analytic
     }
 
     private func emitSessionStarted() async {
-        await emitter?.send(EventInput(DefaultEvents.Session.started.rawValue, skipsReservedPrefixValidation: true))
+        await emitter?.send(EventInput(DefaultEvents.Session.started, skipsReservedPrefixValidation: true))
     }
 }

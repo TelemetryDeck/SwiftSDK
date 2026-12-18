@@ -12,12 +12,12 @@ public struct AppInfoProcessor: EventProcessor {
         let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
 
         var params: EventParameters = [
-            DefaultParams.AppInfo.version.rawValue: appVersion,
-            DefaultParams.AppInfo.buildNumber.rawValue: buildNumber,
-            DefaultParams.AppInfo.versionAndBuildNumber.rawValue: "\(appVersion) (build \(buildNumber))",
-            DefaultParams.SDK.name.rawValue: "SwiftSDK",
-            DefaultParams.SDK.version.rawValue: sdkVersion,
-            DefaultParams.SDK.nameAndVersion.rawValue: "SwiftSDK \(sdkVersion)",
+            DefaultParams.AppInfo.version: appVersion,
+            DefaultParams.AppInfo.buildNumber: buildNumber,
+            DefaultParams.AppInfo.versionAndBuildNumber: "\(appVersion) (build \(buildNumber))",
+            DefaultParams.SDK.name: "SwiftSDK",
+            DefaultParams.SDK.version: sdkVersion,
+            DefaultParams.SDK.nameAndVersion: "SwiftSDK \(sdkVersion)",
         ]
 
         if let bundleIdentifier = Bundle.main.bundleIdentifier {

@@ -37,7 +37,7 @@ struct PurchasesTests {
             currencyCode: "USD",
             countryCode: nil
         )
-        #expect(params[DefaultParams.Purchase.type.rawValue] as? String == "subscription")
+        #expect(params[DefaultParams.Purchase.type] as? String == "subscription")
     }
 
     @Test
@@ -48,7 +48,7 @@ struct PurchasesTests {
             currencyCode: "USD",
             countryCode: nil
         )
-        #expect(params[DefaultParams.Purchase.type.rawValue] as? String == "one-time-purchase")
+        #expect(params[DefaultParams.Purchase.type] as? String == "one-time-purchase")
     }
 
     @Test
@@ -59,8 +59,8 @@ struct PurchasesTests {
             currencyCode: "EUR",
             countryCode: nil
         )
-        #expect(params[DefaultParams.Purchase.productID.rawValue] as? String == "com.example.pro")
-        #expect(params[DefaultParams.Purchase.currencyCode.rawValue] as? String == "EUR")
+        #expect(params[DefaultParams.Purchase.productID] as? String == "com.example.pro")
+        #expect(params[DefaultParams.Purchase.currencyCode] as? String == "EUR")
     }
 
     @Test
@@ -71,7 +71,7 @@ struct PurchasesTests {
             currencyCode: "USD",
             countryCode: nil
         )
-        #expect(params[DefaultParams.Purchase.countryCode.rawValue] == nil)
+        #expect(params[DefaultParams.Purchase.countryCode] == nil)
     }
 
     @Test
@@ -82,6 +82,6 @@ struct PurchasesTests {
             currencyCode: "USD",
             countryCode: "US"
         )
-        #expect(params[DefaultParams.Purchase.countryCode.rawValue] as? String == "US")
+        #expect(params[DefaultParams.Purchase.countryCode] as? String == "US")
     }
 }

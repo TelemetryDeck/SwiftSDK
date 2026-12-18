@@ -17,7 +17,7 @@ struct NewInstallProcessorTests {
 
         let sentEvents = await emitter.sentEvents
         let eventNames = sentEvents.map(\.name)
-        #expect(eventNames.contains(DefaultEvents.Acquisition.newInstallDetected.rawValue))
+        #expect(eventNames.contains(DefaultEvents.Acquisition.newInstallDetected))
 
         await processor.stop()
     }
@@ -79,7 +79,7 @@ struct NewInstallProcessorTests {
 
         let sentEvents = await emitter.sentEvents
         let eventNames = sentEvents.map(\.name)
-        #expect(!eventNames.contains(DefaultEvents.Acquisition.newInstallDetected.rawValue))
+        #expect(!eventNames.contains(DefaultEvents.Acquisition.newInstallDetected))
 
         await processor.stop()
     }

@@ -320,15 +320,6 @@ public enum TelemetryDeck {
         await storage.send(input)
     }
 
-    static func sdkEvent<S: RawRepresentable>(
-        _ name: S,
-        parameters: EventParameters = [:],
-        floatValue: Double? = nil,
-        customUserID: String? = nil
-    ) async where S.RawValue == String {
-        await sdkEvent(name.rawValue, parameters: parameters, floatValue: floatValue, customUserID: customUserID)
-    }
-
     static func sdkEvent(
         _ name: String,
         parameters: EventParameters = [:],
@@ -493,7 +484,7 @@ public enum TelemetryDeck {
         guard let result = await client.durationTracker.stopDuration(eventName) else { return }
         let roundedDuration = (result.durationInSeconds * 1_000).rounded(.down) / 1_000
 
-        var mergedParams: EventParameters = [DefaultParams.Event.durationInSeconds.rawValue: roundedDuration]
+        var mergedParams: EventParameters = [DefaultParams.Event.durationInSeconds: roundedDuration]
         mergedParams.merge(result.startParameters)
         mergedParams.merge(parameters)
 

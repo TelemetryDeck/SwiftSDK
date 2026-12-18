@@ -74,12 +74,12 @@ extension TelemetryDeck {
 
     static func purchaseParameters(productID: String, type: PurchaseType, currencyCode: String, countryCode: String?) -> EventParameters {
         var params: [String: String] = [
-            DefaultParams.Purchase.type.rawValue: type.rawValue,
-            DefaultParams.Purchase.productID.rawValue: productID,
-            DefaultParams.Purchase.currencyCode.rawValue: currencyCode,
+            DefaultParams.Purchase.type: type.rawValue,
+            DefaultParams.Purchase.productID: productID,
+            DefaultParams.Purchase.currencyCode: currencyCode,
         ]
         if let countryCode {
-            params[DefaultParams.Purchase.countryCode.rawValue] = countryCode
+            params[DefaultParams.Purchase.countryCode] = countryCode
         }
         return EventParameters(params)
     }

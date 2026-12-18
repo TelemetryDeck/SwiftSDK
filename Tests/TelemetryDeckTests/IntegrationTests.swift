@@ -167,16 +167,16 @@ struct IntegrationTests {
         let firstSessionDate = formatter.string(from: Date())
 
         let input = EventInput(
-            DefaultEvents.Acquisition.newInstallDetected.rawValue,
-            parameters: [DefaultParams.Acquisition.firstSessionDate.rawValue: firstSessionDate]
+            DefaultEvents.Acquisition.newInstallDetected,
+            parameters: [DefaultParams.Acquisition.firstSessionDate: firstSessionDate]
         )
         await client.send(input)
 
         let events = await cache.pop()
         #expect(events.count == 1)
-        #expect(events[0].type == DefaultEvents.Acquisition.newInstallDetected.rawValue)
+        #expect(events[0].type == DefaultEvents.Acquisition.newInstallDetected)
 
-        let dateParam = events[0].payload[DefaultParams.Acquisition.firstSessionDate.rawValue]
+        let dateParam = events[0].payload[DefaultParams.Acquisition.firstSessionDate]
         #expect(dateParam != nil)
 
         guard case .string(let dateStr) = dateParam else {

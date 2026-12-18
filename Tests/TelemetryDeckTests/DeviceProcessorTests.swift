@@ -16,7 +16,7 @@ struct DeviceProcessorTests {
             )
 
             let event = try await pipeline.process(EventInput("App.launched"), context: EventContext())
-            let modelName = try #require(event.payload[DefaultParams.Device.modelName.rawValue])
+            let modelName = try #require(event.payload[DefaultParams.Device.modelName])
 
             guard case .string(let value) = modelName else {
                 Issue.record("modelName was not a string payload value")

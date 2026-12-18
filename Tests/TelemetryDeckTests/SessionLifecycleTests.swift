@@ -14,7 +14,7 @@ struct SessionLifecycleTests {
 
         let sentEvents = await emitter.sentEvents
         let eventNames = sentEvents.map(\.name)
-        #expect(eventNames.contains(DefaultEvents.Session.started.rawValue))
+        #expect(eventNames.contains(DefaultEvents.Session.started))
 
         await processor.stop()
     }
@@ -27,11 +27,11 @@ struct SessionLifecycleTests {
 
         await processor.start(storage: storage, logger: DefaultLogger(), emitter: emitter)
 
-        let countAfterStart = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started.rawValue }.count
+        let countAfterStart = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started }.count
 
         await processor.startNewSession()
 
-        let countAfterNewSession = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started.rawValue }.count
+        let countAfterNewSession = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started }.count
         #expect(countAfterNewSession == countAfterStart + 1)
 
         await processor.stop()
@@ -50,7 +50,7 @@ struct SessionLifecycleTests {
 
         try? await Task.sleep(nanoseconds: 100_000_000)
 
-        let sessionStartCount = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started.rawValue }.count
+        let sessionStartCount = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started }.count
 
         await client.shutdown()
 
@@ -73,7 +73,7 @@ struct SessionLifecycleTests {
         let newSessionID = await sessionProcessor.currentSessionID()
         #expect(newSessionID != initialSessionID)
 
-        let sessionStartEvents = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started.rawValue }
+        let sessionStartEvents = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started }
         #expect(sessionStartEvents.count == 2)
 
         await sessionProcessor.stop()

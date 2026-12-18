@@ -134,7 +134,7 @@ actor HeartbeatTracker {
     private func sendHeartbeat() async {
         guard let emitter else { return }
         await Task {
-            await emitter.send(EventInput(DefaultEvents.Session.heartbeat.rawValue, skipsReservedPrefixValidation: true))
+            await emitter.send(EventInput(DefaultEvents.Session.heartbeat, skipsReservedPrefixValidation: true))
         }.value
     }
 

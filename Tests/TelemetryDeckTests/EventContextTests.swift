@@ -18,6 +18,18 @@ struct EventContextTests {
     }
 
     @Test
+    func addParameterAcceptsStringEnumKey() {
+        enum Key: String {
+            case plan = "App.plan"
+        }
+        var context = EventContext()
+
+        context.addParameter(Key.plan, value: "pro")
+
+        #expect(context.metadata["App.plan"] as? String == "pro")
+    }
+
+    @Test
     func removeParameterDeletesKey() {
         var context = EventContext()
 

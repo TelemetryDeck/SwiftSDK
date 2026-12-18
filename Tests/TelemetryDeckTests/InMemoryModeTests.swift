@@ -72,7 +72,7 @@ struct InMemorySessionProcessorTests {
         await processor.start(storage: InMemoryProcessorStorage(), logger: NoOpLogger(), emitter: emitter)
 
         let sentNames = await emitter.sentEvents.map(\.name)
-        #expect(sentNames.contains(DefaultEvents.Session.started.rawValue))
+        #expect(sentNames.contains(DefaultEvents.Session.started))
 
         await processor.stop()
     }
@@ -84,7 +84,7 @@ struct InMemorySessionProcessorTests {
         await processor.start(storage: InMemoryProcessorStorage(), logger: NoOpLogger(), emitter: emitter)
 
         let sentNames = await emitter.sentEvents.map(\.name)
-        #expect(!sentNames.contains(DefaultEvents.Session.started.rawValue))
+        #expect(!sentNames.contains(DefaultEvents.Session.started))
 
         await processor.stop()
     }
@@ -96,7 +96,7 @@ struct InMemorySessionProcessorTests {
         await processor.start(storage: InMemoryProcessorStorage(), logger: NoOpLogger(), emitter: emitter)
 
         let sentNames = await emitter.sentEvents.map(\.name)
-        #expect(!sentNames.contains(DefaultEvents.Acquisition.newInstallDetected.rawValue))
+        #expect(!sentNames.contains(DefaultEvents.Acquisition.newInstallDetected))
 
         await processor.stop()
     }
@@ -114,18 +114,18 @@ struct InMemorySessionProcessorTests {
         let event = try await pipeline.process(EventInput("Test.event"), context: EventContext())
 
         let retentionKeys = [
-            DefaultParams.Retention.totalSessionsCount.rawValue,
-            DefaultParams.Retention.distinctDaysUsed.rawValue,
-            DefaultParams.Retention.distinctDaysUsedLastMonth.rawValue,
-            DefaultParams.Retention.averageSessionSeconds.rawValue,
-            DefaultParams.Retention.previousSessionSeconds.rawValue,
+            DefaultParams.Retention.totalSessionsCount,
+            DefaultParams.Retention.distinctDaysUsed,
+            DefaultParams.Retention.distinctDaysUsedLastMonth,
+            DefaultParams.Retention.averageSessionSeconds,
+            DefaultParams.Retention.previousSessionSeconds,
         ]
         for key in retentionKeys {
             #expect(event.payload[key] == nil, "Expected no \(key) in event payload")
         }
 
-        #expect(event.payload[DefaultParams.Acquisition.firstSessionDate.rawValue] == nil)
-        #expect(event.payload[DefaultParams.Acquisition.isNewInstall.rawValue] == nil)
+        #expect(event.payload[DefaultParams.Acquisition.firstSessionDate] == nil)
+        #expect(event.payload[DefaultParams.Acquisition.isNewInstall] == nil)
 
         await processor.stop()
     }
@@ -190,7 +190,7 @@ struct InMemorySessionProcessorTests {
             )
             let processor = try #require(await engine.processor(ofType: InMemorySessionProcessor.self))
             let sessionID = await processor.currentSessionID().uuidString
-            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started }
             #expect(started.map(\.sessionID) == [sessionID])
             await processor.handleBackground()
             await engine.shutdown()
@@ -223,7 +223,7 @@ struct InMemorySessionProcessorTests {
             }
             await engine.setAnalyticsDisabled(false)
             let sessionID = await processor.currentSessionID()
-            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+            let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started }
             #expect(started.map(\.sessionID) == [sessionID.uuidString])
             sessionIDs.append(sessionID)
         }

@@ -166,7 +166,7 @@ struct SessionResumeTests {
         await processor.start(storage: storage, logger: NoOpLogger(), emitter: emitter)
 
         #expect(await processor.currentSessionID() != sessionID)
-        let started = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started.rawValue }
+        let started = await emitter.sentEvents.filter { $0.name == DefaultEvents.Session.started }
         #expect(started.count == 2)
 
         await processor.stop()
@@ -303,7 +303,7 @@ struct SessionResumeTests {
         let storage = InMemoryProcessorStorage()
         let firstEmitter = CapturingEventSender()
         let secondEmitter = CapturingEventSender()
-        let started = DefaultEvents.Session.started.rawValue
+        let started = DefaultEvents.Session.started
 
         let first = SessionTrackingProcessor.isolated(clock: clock, sendSessionStartedEvent: true)
         await first.start(storage: storage, logger: NoOpLogger(), emitter: firstEmitter)
@@ -414,8 +414,8 @@ struct SessionResumeTests {
         let sessionID = await processor.currentSessionID()
         #expect(sessionID != disabledID)
         let events = await cache.pop()
-        let newInstall = events.filter { $0.type == DefaultEvents.Acquisition.newInstallDetected.rawValue }
-        let started = events.filter { $0.type == DefaultEvents.Session.started.rawValue }
+        let newInstall = events.filter { $0.type == DefaultEvents.Acquisition.newInstallDetected }
+        let started = events.filter { $0.type == DefaultEvents.Session.started }
         #expect(newInstall.map(\.sessionID) == [sessionID.uuidString])
         #expect(started.map(\.sessionID) == [sessionID.uuidString])
 
@@ -449,7 +449,7 @@ struct SessionResumeTests {
 
         let secondID = await processor.currentSessionID()
         #expect(secondID != firstID)
-        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started }
         #expect(started.map(\.sessionID) == [secondID.uuidString])
 
         let after = try await retentionPayload(processor)
@@ -577,7 +577,7 @@ struct SessionResumeTests {
 
         let sessionID = await processor.currentSessionID()
         #expect(sessionID != storedID)
-        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started }
         #expect(started.map(\.sessionID) == [sessionID.uuidString])
         await processor.waitForPendingPersistence()
         #expect(await storage.data(forKey: "resumableSession") == nil)
@@ -604,7 +604,7 @@ struct SessionResumeTests {
 
         let sessionID = await processor.currentSessionID()
         #expect(sessionID != storedID)
-        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started.rawValue }
+        let started = await cache.pop().filter { $0.type == DefaultEvents.Session.started }
         #expect(started.map(\.sessionID) == [sessionID.uuidString])
         await processor.waitForPendingPersistence()
         #expect(await storage.data(forKey: "resumableSession") == nil)
@@ -669,8 +669,8 @@ struct SessionResumeTests {
         let sessionID = await processor.currentSessionID()
         #expect(sessionID != disabledID)
         let events = await cache.pop()
-        let newInstall = events.filter { $0.type == DefaultEvents.Acquisition.newInstallDetected.rawValue }
-        let started = events.filter { $0.type == DefaultEvents.Session.started.rawValue }
+        let newInstall = events.filter { $0.type == DefaultEvents.Acquisition.newInstallDetected }
+        let started = events.filter { $0.type == DefaultEvents.Session.started }
         #expect(newInstall.map(\.sessionID) == [sessionID.uuidString])
         #expect(started.map(\.sessionID) == [sessionID.uuidString])
 

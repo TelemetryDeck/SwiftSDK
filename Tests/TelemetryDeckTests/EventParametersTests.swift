@@ -76,6 +76,18 @@ struct EventParametersTests {
     }
 
     @Test
+    func subscriptAcceptsStringEnumKey() {
+        enum Key: String {
+            case screen = "App.screen"
+        }
+        var params = EventParameters()
+
+        params[Key.screen] = "settings"
+        #expect(params[Key.screen] as? String == "settings")
+        #expect(params["App.screen"] as? String == "settings")
+    }
+
+    @Test
     func countAndIsEmpty() {
         var params = EventParameters()
         #expect(params.isEmpty)

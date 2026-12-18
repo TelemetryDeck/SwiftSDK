@@ -433,7 +433,7 @@ struct RetentionProcessorTests {
         #expect(payload["TelemetryDeck.Acquisition.firstSessionDate"] == .string(expected))
 
         let newInstall = try #require(
-            await emitter.sentEvents.first { $0.name == DefaultEvents.Acquisition.newInstallDetected.rawValue }
+            await emitter.sentEvents.first { $0.name == DefaultEvents.Acquisition.newInstallDetected }
         )
         #expect(newInstall.parameters["TelemetryDeck.Acquisition.firstSessionDate"]?.payloadValue == .string(expected))
 

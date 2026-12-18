@@ -10,7 +10,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Acquisition.channel.rawValue: channel]
+        var params: EventParameters = [DefaultParams.Acquisition.channel: channel]
         params.merge(parameters)
         await sdkEvent(DefaultEvents.Acquisition.userAcquired, parameters: params, customUserID: customUserID)
     }
@@ -22,7 +22,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Acquisition.leadID.rawValue: leadID]
+        var params: EventParameters = [DefaultParams.Acquisition.leadID: leadID]
         params.merge(parameters)
         await sdkEvent(DefaultEvents.Acquisition.leadStarted, parameters: params, customUserID: customUserID)
     }
@@ -34,7 +34,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Acquisition.leadID.rawValue: leadID]
+        var params: EventParameters = [DefaultParams.Acquisition.leadID: leadID]
         params.merge(parameters)
         await sdkEvent(DefaultEvents.Acquisition.leadConverted, parameters: params, customUserID: customUserID)
     }
@@ -59,7 +59,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Activation.featureName.rawValue: featureName]
+        var params: EventParameters = [DefaultParams.Activation.featureName: featureName]
         params.merge(parameters)
         await sdkEvent(DefaultEvents.Activation.coreFeatureUsed, parameters: params, customUserID: customUserID)
     }
@@ -76,7 +76,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Referral.receiversCount.rawValue: receiversCount]
+        var params: EventParameters = [DefaultParams.Referral.receiversCount: receiversCount]
         if let kind {
             params[DefaultParams.Referral.kind] = kind
         }
@@ -96,7 +96,7 @@ extension TelemetryDeck {
             await log(.error, "Rating must be between 0 and 10, got \(rating)")
             return
         }
-        var params: EventParameters = [DefaultParams.Referral.ratingValue.rawValue: rating]
+        var params: EventParameters = [DefaultParams.Referral.ratingValue: rating]
         if let comment {
             params[DefaultParams.Referral.ratingComment] = comment
         }
@@ -115,7 +115,7 @@ extension TelemetryDeck {
         parameters: EventParameters = [:],
         customUserID: String? = nil
     ) async {
-        var params: EventParameters = [DefaultParams.Revenue.paywallShowReason.rawValue: reason]
+        var params: EventParameters = [DefaultParams.Revenue.paywallShowReason: reason]
         params.merge(parameters)
         await sdkEvent(DefaultEvents.Revenue.paywallShown, parameters: params, customUserID: customUserID)
     }

@@ -779,7 +779,7 @@ struct HeartbeatTrackerTests {
             lifecycleEvents: { LifecycleFeed().events() }
         )
         let harness = await Harness(emitter: engine)
-        let heartbeat = DefaultEvents.Session.heartbeat.rawValue
+        let heartbeat = DefaultEvents.Session.heartbeat
 
         if !startedWhileDisabled {
             await harness.tracker.startHeartbeats(.minute)

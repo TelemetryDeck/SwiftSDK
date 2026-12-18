@@ -22,24 +22,24 @@ struct DisplayProcessorTests {
         @Test
         func screenKeysAbsentOnVisionOS() async throws {
             let event = try await run()
-            #expect(event.payload[DefaultParams.Screens.primaryWidth.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.primaryHeight.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.primaryResolution.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.allWidth.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.allHeight.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.allResolution.rawValue] == nil)
-            #expect(event.payload[DefaultParams.Screens.allCount.rawValue] == nil)
+            #expect(event.payload[DefaultParams.Screens.primaryWidth] == nil)
+            #expect(event.payload[DefaultParams.Screens.primaryHeight] == nil)
+            #expect(event.payload[DefaultParams.Screens.primaryResolution] == nil)
+            #expect(event.payload[DefaultParams.Screens.allWidth] == nil)
+            #expect(event.payload[DefaultParams.Screens.allHeight] == nil)
+            #expect(event.payload[DefaultParams.Screens.allResolution] == nil)
+            #expect(event.payload[DefaultParams.Screens.allCount] == nil)
         }
     #else
         @Test
         func primaryWidthAndHeightArePositiveIntegers() async throws {
             let event = try await run()
 
-            guard case .int(let width) = event.payload[DefaultParams.Screens.primaryWidth.rawValue] else {
+            guard case .int(let width) = event.payload[DefaultParams.Screens.primaryWidth] else {
                 Issue.record("primaryWidth not an int")
                 return
             }
-            guard case .int(let height) = event.payload[DefaultParams.Screens.primaryHeight.rawValue] else {
+            guard case .int(let height) = event.payload[DefaultParams.Screens.primaryHeight] else {
                 Issue.record("primaryHeight not an int")
                 return
             }
@@ -51,15 +51,15 @@ struct DisplayProcessorTests {
         func primaryResolutionMatchesWidthAndHeight() async throws {
             let event = try await run()
 
-            guard case .int(let width) = event.payload[DefaultParams.Screens.primaryWidth.rawValue] else {
+            guard case .int(let width) = event.payload[DefaultParams.Screens.primaryWidth] else {
                 Issue.record("primaryWidth missing or wrong type")
                 return
             }
-            guard case .int(let height) = event.payload[DefaultParams.Screens.primaryHeight.rawValue] else {
+            guard case .int(let height) = event.payload[DefaultParams.Screens.primaryHeight] else {
                 Issue.record("primaryHeight missing or wrong type")
                 return
             }
-            guard case .string(let resolution) = event.payload[DefaultParams.Screens.primaryResolution.rawValue] else {
+            guard case .string(let resolution) = event.payload[DefaultParams.Screens.primaryResolution] else {
                 Issue.record("primaryResolution missing or wrong type")
                 return
             }
@@ -70,21 +70,21 @@ struct DisplayProcessorTests {
         func allCountMatchesArrayLengths() async throws {
             let event = try await run()
 
-            guard case .int(let count) = event.payload[DefaultParams.Screens.allCount.rawValue] else {
+            guard case .int(let count) = event.payload[DefaultParams.Screens.allCount] else {
                 Issue.record("allCount not an int")
                 return
             }
             #expect(count > 0)
 
-            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth.rawValue] else {
+            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth] else {
                 Issue.record("allWidth not an array")
                 return
             }
-            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight.rawValue] else {
+            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight] else {
                 Issue.record("allHeight not an array")
                 return
             }
-            guard case .array(let resolutions) = event.payload[DefaultParams.Screens.allResolution.rawValue] else {
+            guard case .array(let resolutions) = event.payload[DefaultParams.Screens.allResolution] else {
                 Issue.record("allResolution not an array")
                 return
             }
@@ -97,15 +97,15 @@ struct DisplayProcessorTests {
         func allArraysAreIndexAligned() async throws {
             let event = try await run()
 
-            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth.rawValue] else {
+            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth] else {
                 Issue.record("allWidth not an array")
                 return
             }
-            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight.rawValue] else {
+            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight] else {
                 Issue.record("allHeight not an array")
                 return
             }
-            guard case .array(let resolutions) = event.payload[DefaultParams.Screens.allResolution.rawValue] else {
+            guard case .array(let resolutions) = event.payload[DefaultParams.Screens.allResolution] else {
                 Issue.record("allResolution not an array")
                 return
             }
@@ -123,19 +123,19 @@ struct DisplayProcessorTests {
         func primaryAppearsInAllArrays() async throws {
             let event = try await run()
 
-            guard case .int(let primaryWidth) = event.payload[DefaultParams.Screens.primaryWidth.rawValue] else {
+            guard case .int(let primaryWidth) = event.payload[DefaultParams.Screens.primaryWidth] else {
                 Issue.record("primaryWidth missing or wrong type")
                 return
             }
-            guard case .int(let primaryHeight) = event.payload[DefaultParams.Screens.primaryHeight.rawValue] else {
+            guard case .int(let primaryHeight) = event.payload[DefaultParams.Screens.primaryHeight] else {
                 Issue.record("primaryHeight missing or wrong type")
                 return
             }
-            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth.rawValue] else {
+            guard case .array(let widths) = event.payload[DefaultParams.Screens.allWidth] else {
                 Issue.record("allWidth not an array")
                 return
             }
-            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight.rawValue] else {
+            guard case .array(let heights) = event.payload[DefaultParams.Screens.allHeight] else {
                 Issue.record("allHeight not an array")
                 return
             }
@@ -150,8 +150,8 @@ struct DisplayProcessorTests {
         @Test
         func deprecatedPointKeysPresent() async throws {
             let event = try await run()
-            #expect(event.payload[DefaultParams.Device.screenResolutionWidth.rawValue] != nil)
-            #expect(event.payload[DefaultParams.Device.screenResolutionHeight.rawValue] != nil)
+            #expect(event.payload[DefaultParams.Device.screenResolutionWidth] != nil)
+            #expect(event.payload[DefaultParams.Device.screenResolutionHeight] != nil)
         }
     #endif
 }
@@ -176,10 +176,10 @@ struct DisplayProcessorCachingTests {
             let first = try await runPipeline(processor: processor)
             let second = try await runPipeline(processor: processor)
 
-            #expect(first.payload[DefaultParams.Screens.primaryWidth.rawValue] != nil)
+            #expect(first.payload[DefaultParams.Screens.primaryWidth] != nil)
             #expect(
-                first.payload[DefaultParams.Screens.primaryWidth.rawValue]?.payloadValue
-                    == second.payload[DefaultParams.Screens.primaryWidth.rawValue]?.payloadValue
+                first.payload[DefaultParams.Screens.primaryWidth]?.payloadValue
+                    == second.payload[DefaultParams.Screens.primaryWidth]?.payloadValue
             )
         }
 
@@ -193,8 +193,8 @@ struct DisplayProcessorCachingTests {
             let second = try await runPipeline(processor: processor)
 
             #expect(
-                first.payload[DefaultParams.Screens.primaryWidth.rawValue]?.payloadValue
-                    == second.payload[DefaultParams.Screens.primaryWidth.rawValue]?.payloadValue
+                first.payload[DefaultParams.Screens.primaryWidth]?.payloadValue
+                    == second.payload[DefaultParams.Screens.primaryWidth]?.payloadValue
             )
         }
 
@@ -207,7 +207,7 @@ struct DisplayProcessorCachingTests {
             clock.advance(by: 3601)
             let second = try await runPipeline(processor: processor)
 
-            #expect(second.payload[DefaultParams.Screens.primaryWidth.rawValue] != nil)
+            #expect(second.payload[DefaultParams.Screens.primaryWidth] != nil)
         }
 
         @Test
@@ -226,8 +226,8 @@ struct DisplayProcessorCachingTests {
             let first = try await pipeline.process(EventInput("Display.test"), context: testContext)
             let second = try await pipeline.process(EventInput("Display.test"), context: testContext)
 
-            #expect(first.payload[DefaultParams.Screens.primaryWidth.rawValue] != nil)
-            #expect(second.payload[DefaultParams.Screens.primaryWidth.rawValue] != nil)
+            #expect(first.payload[DefaultParams.Screens.primaryWidth] != nil)
+            #expect(second.payload[DefaultParams.Screens.primaryWidth] != nil)
         }
     #endif
 }

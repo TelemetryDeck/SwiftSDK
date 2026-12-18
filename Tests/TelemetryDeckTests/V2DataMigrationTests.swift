@@ -102,7 +102,7 @@ struct V2DataMigrationTests {
 
         let sentEvents = await emitter.sentEvents
         let eventNames = sentEvents.map(\.name)
-        #expect(!eventNames.contains(DefaultEvents.Acquisition.newInstallDetected.rawValue))
+        #expect(!eventNames.contains(DefaultEvents.Acquisition.newInstallDetected))
 
         await processor.stop()
     }

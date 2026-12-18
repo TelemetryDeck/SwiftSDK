@@ -22,10 +22,10 @@ extension TelemetryDeck {
         await navigationState.setPreviousPath(destination)
 
         let params: EventParameters = [
-            DefaultParams.Navigation.schemaVersion.rawValue: "1",
-            DefaultParams.Navigation.identifier.rawValue: "\(source) -> \(destination)",
-            DefaultParams.Navigation.sourcePath.rawValue: source,
-            DefaultParams.Navigation.destinationPath.rawValue: destination,
+            DefaultParams.Navigation.schemaVersion: "1",
+            DefaultParams.Navigation.identifier: "\(source) -> \(destination)",
+            DefaultParams.Navigation.sourcePath: source,
+            DefaultParams.Navigation.destinationPath: destination,
         ]
         await sdkEvent(DefaultEvents.Navigation.pathChanged, parameters: params, customUserID: customUserID)
     }

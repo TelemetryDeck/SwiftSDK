@@ -14,7 +14,7 @@ struct AppInfoProcessorTests {
         )
 
         let event = try await pipeline.process(EventInput("App.launched"), context: EventContext())
-        let payloadValue = event.payload[DefaultParams.AppInfo.bundleIdentifier.rawValue]
+        let payloadValue = event.payload[DefaultParams.AppInfo.bundleIdentifier]
 
         guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
             #expect(payloadValue == nil)
