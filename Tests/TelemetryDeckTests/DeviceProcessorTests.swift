@@ -6,9 +6,9 @@ import Testing
 struct DeviceProcessorTests {
     private let config = TelemetryDeck.Config(appID: "test-app", namespace: "test")
 
-    #if os(visionOS)
+    #if os(visionOS) || targetEnvironment(macCatalyst)
         @Test
-        func modelNameIsNotArchitectureOnVisionOS() async throws {
+        func modelNameIsNotArchitecture() async throws {
             let processor = DeviceProcessor()
             let pipeline = ProcessorPipeline(
                 processors: [processor],

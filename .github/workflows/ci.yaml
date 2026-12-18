@@ -45,7 +45,7 @@ jobs:
                       sdk: watchsimulator
                       xcodebuildCommand: "test -sdk watchsimulator -parallel-testing-enabled NO"
                     - platform: Mac Catalyst
-                      xcodebuildCommand: "build -destination 'platform=macOS,variant=Mac Catalyst'"
+                      xcodebuildCommand: "test -destination 'platform=macOS,variant=Mac Catalyst' -parallel-testing-enabled NO"
         steps:
             - name: Repository checkout
               uses: actions/checkout@v6

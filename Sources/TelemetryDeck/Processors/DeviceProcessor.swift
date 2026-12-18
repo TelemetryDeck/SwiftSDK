@@ -128,15 +128,13 @@ public struct DeviceProcessor: EventProcessor {
 
     private static func getModelName() -> String {
         #if os(iOS)
-            if #available(iOS 14.0, *) {
-                if ProcessInfo.processInfo.isiOSAppOnMac {
-                    var size = 0
-                    sysctlbyname("hw.model", nil, &size, nil, 0)
-                    var machine = [CChar](repeating: 0, count: size)
-                    sysctlbyname("hw.model", &machine, &size, nil, 0)
-                    return String(cString: machine)
+            #if targetEnvironment(macCatalyst)
+                if let model = sysctlString("hw.model") { return model }
+            #else
+                if #available(iOS 14.0, *), ProcessInfo.processInfo.isiOSAppOnMac {
+                    if let model = sysctlString("hw.model") { return model }
                 }
-            }
+            #endif
         #endif
         #if os(macOS)
             if #available(macOS 11, *) {
@@ -162,15 +160,8 @@ public struct DeviceProcessor: EventProcessor {
                     return simulatorModelIdentifier
                 }
             #else
-                var size = 0
-                sysctlbyname("hw.machine", nil, &size, nil, 0)
-                if size > 0 {
-                    var machine = [CChar](repeating: 0, count: size)
-                    sysctlbyname("hw.machine", &machine, &size, nil, 0)
-                    let identifier = String(cString: machine)
-                    if !identifier.isEmpty, identifier != "arm64", identifier != "x86_64" {
-                        return identifier
-                    }
+                if let identifier = sysctlString("hw.machine"), identifier != "arm64", identifier != "x86_64" {
+                    return identifier
                 }
             #endif
         #endif
@@ -183,6 +174,17 @@ public struct DeviceProcessor: EventProcessor {
         }
         return identifier
     }
+
+    #if os(iOS) || os(visionOS)
+        private static func sysctlString(_ name: String) -> String? {
+            var size = 0
+            guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+            var value = [UInt8](repeating: 0, count: size)
+            guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+            let string = String(decoding: value.prefix(while: { $0 != 0 }), as: UTF8.self)
+            return string.isEmpty ? nil : string
+        }
+    #endif
 
     /// Adds cached device metadata parameters to the context.
     public func process(
