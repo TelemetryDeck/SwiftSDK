@@ -5,7 +5,7 @@
 3. Run the release script with the new version. This updates `sdkVersion` in `Sources/TelemetryDeck/Processors/AppInfoProcessor.swift`, commits, and creates a version tag.
 
    ```bash
-   ./tag-release.sh 3.0.1
+   ./tag-release.sh 3.0.2
    ```
 
    The script aborts if the working tree is dirty, so commit or stash unrelated changes first.
@@ -15,7 +15,7 @@
    git push --follow-tags
    ```
 
-Tags use bare semantic versioning with no `v` prefix (`3.0.1`, `2.14.0`).
+Tags use bare semantic versioning with no `v` prefix (`3.0.2`, `2.14.0`).
 
 ### Publishing the release on GitHub
 
@@ -24,7 +24,7 @@ Pushing the tag in step 4 already makes the version installable through Swift Pa
 e.g. using the GitHub CLI
 
 ```bash
-gh release create 3.0.1 --generate-notes
+gh release create 3.0.2 --generate-notes
 ```
 
 ### Releasing a pre-release
@@ -32,7 +32,7 @@ gh release create 3.0.1 --generate-notes
 A beta can be cut from a branch instead of `main`. Run the script on that branch with a pre-release version, push the tag, then mark the GitHub Release as a pre-release:
 
 ```bash
-./tag-release.sh 3.0.1
+./tag-release.sh 3.0.2
 git push --follow-tags
-gh release create 3.0.1 --prerelease --target feat/processors --generate-notes
+gh release create 3.0.2 --prerelease --target feat/processors --generate-notes
 ```
