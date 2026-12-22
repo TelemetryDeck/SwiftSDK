@@ -140,7 +140,7 @@ struct HeartbeatTrackerTests {
             self.probe = probe
             sender = GatedEventSender(gate: sendGate)
             tracker = HeartbeatTracker(
-                uptime: { clock.now.timeIntervalSinceReferenceDate },
+                dateProvider: clock.dateProvider,
                 sleep: { delay in
                     try await sleeper.sleep(delay)
                     await timerGate?.pass()
@@ -316,7 +316,7 @@ struct HeartbeatTrackerTests {
         await harness.tracker.stop()
     }
 
-    @Test(arguments: [120, 179.5, 3_600])
+    @Test(arguments: [120, 179.5, 3_600, 86_400])
     func longGapWhileActiveSendsASingleHeartbeat(gap: TimeInterval) async {
         let harness = await Harness()
         await harness.tracker.startHeartbeats(.minute)
@@ -329,6 +329,49 @@ struct HeartbeatTrackerTests {
 
         await harness.settle()
         #expect(await harness.eventCount() == 2)
+
+        await harness.tracker.stop()
+    }
+
+    @Test
+    func clockJumpingBackwardsWhileActiveCountsAsNoActiveTime() async {
+        let harness = await Harness()
+        await harness.tracker.startHeartbeats(.minute)
+        _ = await harness.sleeper.nextSleep()
+
+        await harness.elapse(-3_600)
+        #expect(await harness.eventCount() == 1)
+        #expect(await harness.sleeper.nextSleep() == 60)
+
+        await harness.elapse(59)
+        #expect(await harness.eventCount() == 1)
+        #expect(await harness.sleeper.nextSleep() == 1)
+
+        await harness.elapse(1)
+        #expect(await harness.eventCount() == 2)
+
+        await harness.tracker.stop()
+    }
+
+    @Test
+    func backgroundAfterManyIntervalsSendsASingleHeartbeat() async {
+        let harness = await Harness()
+        await harness.tracker.startHeartbeats(.minute)
+        _ = await harness.sleeper.nextSleep()
+
+        harness.clock.advance(by: 86_400)
+        await harness.tracker.handleBackground()
+        await harness.tracker.handleForeground()
+        await harness.settle()
+        #expect(await harness.eventCount() == 2)
+        #expect(await harness.sleeper.nextSleep() == 60)
+
+        await harness.elapse(59)
+        #expect(await harness.eventCount() == 2)
+        #expect(await harness.sleeper.nextSleep() == 1)
+
+        await harness.elapse(1)
+        #expect(await harness.eventCount() == 3)
 
         await harness.tracker.stop()
     }
