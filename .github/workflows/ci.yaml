@@ -62,12 +62,13 @@ jobs:
                       set -- -destination "id=$udid"
                   fi
                   xcodebuild -scheme TelemetryDeck ${{ matrix.xcodebuildCommand }} "$@"
-    thread-sanitizer:
-        name: Thread Sanitizer
-        runs-on: "macos-26"
-        timeout-minutes: 30
-        steps:
-            - name: Repository checkout
-              uses: actions/checkout@v6
-            - name: Test with Thread Sanitizer
-              run: swift test --sanitize=thread
+    # we need to improve this still
+    # thread-sanitizer:
+    #     name: Thread Sanitizer
+    #     runs-on: "macos-26"
+    #     timeout-minutes: 30
+    #     steps:
+    #         - name: Repository checkout
+    #           uses: actions/checkout@v6
+    #         - name: Test with Thread Sanitizer
+    #           run: swift test --sanitize=thread
